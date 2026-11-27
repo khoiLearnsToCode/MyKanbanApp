@@ -8,7 +8,12 @@ namespace KanbanDashboard.Models
 
         public AppTheme Theme { get; set; } = AppTheme.CatppuccinFrappe();
 
-        /// <summary>Remembers whether the calendar (instead of the board) was last shown.</summary>
+        /// <summary>The view shown last: "Board", "Calendar" or "Daily".</summary>
+        public string View { get; set; }
+
+        /// <summary>Older setting kept so files saved by earlier versions open in the right view.</summary>
         public bool ShowCalendar { get; set; }
+
+        public List<DailyPlan> DailyPlans { get; set; } = new();
     }
 }

@@ -112,6 +112,12 @@ namespace KanbanDashboard.Services
 
                 data.Tasks ??= new();
                 data.Theme ??= AppTheme.CatppuccinFrappe();
+                data.View  ??= data.ShowCalendar ? "Calendar" : "Board";
+
+                data.DailyPlans ??= new();
+                data.DailyPlans.RemoveAll(p => p == null || p.Date < DateTime.Today.AddDays(-60));
+                foreach (var plan in data.DailyPlans)
+                    plan.Items ??= new();
                 return true;
             }
             catch

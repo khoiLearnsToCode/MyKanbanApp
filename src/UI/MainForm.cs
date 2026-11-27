@@ -31,8 +31,7 @@ namespace KanbanDashboard.UI
 
             ApplyTheme();
             RenderBoard();
-            if (_data.ShowCalendar)
-                SetCalendarVisible(true);
+            SetView(_data.View);
 
             _deadlineTimer.Tick += (_, _) => OnDeadlineTick();
             _deadlineTimer.Start();
@@ -45,7 +44,7 @@ namespace KanbanDashboard.UI
         {
             _addTaskButton.Click   += (_, _) => AddTask();
             _themeButton.Click     += (_, _) => EditTheme();
-            _viewButton.Click      += (_, _) => { SetCalendarVisible(!_data.ShowCalendar); SaveBoard(); };
+            _viewTabs.SelectedIndexChanged += (_, _) => { SetView(ViewNames[_viewTabs.SelectedIndex]); SaveBoard(); };
             _clearDoneButton.Click += (_, _) => ClearDone();
 
             foreach (var col in _allColumns)
@@ -107,6 +106,13 @@ namespace KanbanDashboard.UI
         // the arrows to move focus.
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // Ctrl+1/2/3 switch between Board, Calendar and Daily.
+            if (_dragCard == null && keyData is (Keys.Control | Keys.D1) or (Keys.Control | Keys.D2) or (Keys.Control | Keys.D3))
+            {
+                var view = ViewNames[(keyData & Keys.KeyCode) - Keys.D1];
+                if (view != _data.View) { SetView(view); SaveBoard(); }
+                return true;
+            }
             if (_calendarView?.Visible == true && _dragCard == null &&
                 (keyData == Keys.Left || keyData == Keys.Right))
             {
@@ -153,6 +159,8 @@ namespace KanbanDashboard.UI
                 e.SuppressKeyPress = true;
                 if (_dragCard != null)
                     _dragCard.CancelDrag();
+                else if (_dailyView?.ClearInput() == true)
+                    return;  // first Esc clears what was being typed
                 else
                     Application.Exit();
             }
@@ -207,15 +215,23 @@ namespace KanbanDashboard.UI
             // Overdue colouring is time-based; the calendar repaints only while it is on screen.
             if (_calendarView?.Visible == true)
                 _calendarView.Invalidate();
+            if (_dailyView?.Visible == true)
+                _dailyView.Invalidate();
         }
 
-        private CalendarView _calendarView;
+        private static readonly string[] ViewNames = { "Board", "Calendar", "Daily" };
 
-        private void SetCalendarVisible(bool show)
+        private CalendarView _calendarView;
+        private DailyView    _dailyView;
+
+        private void SetView(string view)
         {
-            if (show && _calendarView == null)
+            int index = Math.Max(0, Array.IndexOf(ViewNames, view));
+            view = ViewNames[index];
+
+            // The other views are created on first use, so a board-only session never pays for them.
+            if (view == "Calendar" && _calendarView == null)
             {
-                // Created on first use, so a board-only session never pays for it.
                 _calendarView = new CalendarView { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 16) };
                 _calendarView.TaskClicked      += (_, task) => EditTask(task);
                 _calendarView.DayDoubleClicked += (_, day)  => AddTask(deadline: day.AddHours(23).AddMinutes(59));
@@ -223,12 +239,22 @@ namespace KanbanDashboard.UI
                 Controls.Add(_calendarView);
                 _calendarView.BringToFront();  // dock after the top bar so it fills the space below it
             }
+            if (view == "Daily" && _dailyView == null)
+            {
+                _dailyView = new DailyView { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 16) };
+                _dailyView.TaskClicked += (_, task) => EditTask(task);
+                _dailyView.PlanChanged += (_, _)    => SaveBoard();
+                _dailyView.SetData(_data);
+                Controls.Add(_dailyView);
+                _dailyView.BringToFront();
+            }
 
-            _data.ShowCalendar = show;
-            _boardLayout.Visible = !show;
-            if (_calendarView != null)
-                _calendarView.Visible = show;
-            _viewButton.Text = show ? "Board" : "Calendar";
+            _data.View         = view;
+            _data.ShowCalendar = view == "Calendar";  // read by older versions of the app
+            _boardLayout.Visible = view == "Board";
+            if (_calendarView != null) _calendarView.Visible = view == "Calendar";
+            if (_dailyView    != null) _dailyView.Visible    = view == "Daily";
+            _viewTabs.SelectedIndex = index;
         }
 
         private void AddTask(BoardColumn? presetColumn = null, DateTime? deadline = null)
@@ -373,7 +399,8 @@ namespace KanbanDashboard.UI
             var text       = ColorHelper.ParseHexOrDefault(theme.TextHex,       Color.Black);
             var primary    = ColorHelper.ParseHexOrDefault(theme.ChillColumnHex, Color.SteelBlue);
 
-            BackColor              = background;
+            // The form shows only in its 1px padding, so its colour is the window border.
+            BackColor              = ColorHelper.Blend(panel, primary, 0.75f);
             _boardLayout.BackColor = background;
 
             _topBar.BackColor        = background;
@@ -383,12 +410,16 @@ namespace KanbanDashboard.UI
             _clockLabel.BackColor = background;
             _clockLabel.ForeColor = ColorHelper.Soften(primary, 0.15f);
 
-            foreach (var button in new[] { _themeButton, _viewButton })
-            {
-                button.BackColor = panel;
-                button.ForeColor = text;
-                button.FlatAppearance.BorderColor = ColorHelper.Soften(text, 0.6f);
-            }
+            _themeButton.BackColor = panel;
+            _themeButton.ForeColor = text;
+            _themeButton.FlatAppearance.BorderColor = ColorHelper.Soften(text, 0.6f);
+
+            _viewTabs.BackColor   = background;
+            _viewTabs.FieldColor  = panel;
+            _viewTabs.ForeColor   = text;
+            _viewTabs.BorderColor = ColorHelper.Soften(text, 0.6f);
+            _viewTabs.AccentColor = primary;
+            _viewTabs.Invalidate();
 
             var doneAccent = ColorHelper.ParseHexOrDefault(theme.DoneColumnHex, Color.SeaGreen);
             _clearDoneButton.BackColor = panel;
@@ -463,6 +494,7 @@ namespace KanbanDashboard.UI
                     col.UpdateHeaderCount(perColumn[col.Column].Count);
 
                 _calendarView?.SetData(_data.Tasks, _data.Theme);
+                _dailyView?.SetData(_data);
             }
             finally
             {

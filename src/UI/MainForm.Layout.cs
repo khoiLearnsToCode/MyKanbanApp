@@ -14,7 +14,7 @@ namespace KanbanDashboard.UI
         private Label      _clockLabel;
         private PillButton _addTaskButton;
         private Button     _themeButton;
-        private Button     _viewButton;
+        private ViewTabs   _viewTabs;
         private Button     _clearDoneButton;
         private FlowLayoutPanel _rightControls;
 
@@ -35,6 +35,8 @@ namespace KanbanDashboard.UI
             Size            = new Size(1240, 760);
             Font            = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.None;
+            // A 1px frame drawn by the form itself: its BackColor shows through this padding.
+            Padding         = new Padding(1);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
 
             _topBar = new Panel { Dock = DockStyle.Top, Height = 64, Padding = new Padding(20, 0, 20, 0) };
@@ -47,6 +49,7 @@ namespace KanbanDashboard.UI
                 Dock      = DockStyle.Left,
                 AutoSize  = false,
                 TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
                 Font      = new Font("Segoe UI", 14f, FontStyle.Bold),
                 Text      = "Welcome back, Khoi!"
             };
@@ -70,17 +73,7 @@ namespace KanbanDashboard.UI
                 WrapContents  = false
             };
 
-            _viewButton = new Button
-            {
-                Text      = "Calendar",
-                AutoSize  = false,
-                Width     = 96,
-                Height    = 34,
-                FlatStyle = FlatStyle.Flat,
-                Margin    = new Padding(0, 15, 12, 0),
-                Cursor    = Cursors.Hand
-            };
-            _viewButton.FlatAppearance.BorderSize = 1;
+            _viewTabs = new ViewTabs("Board", "Calendar", "Daily") { Margin = new Padding(0, 15, 12, 0) };
 
             _themeButton = new Button
             {
@@ -115,7 +108,7 @@ namespace KanbanDashboard.UI
                 Font   = new Font("Segoe UI", 9.5f, FontStyle.Bold)
             };
 
-            rightControls.Controls.Add(_viewButton);
+            rightControls.Controls.Add(_viewTabs);
             rightControls.Controls.Add(_themeButton);
             rightControls.Controls.Add(_clearDoneButton);
             rightControls.Controls.Add(_addTaskButton);
@@ -157,7 +150,8 @@ namespace KanbanDashboard.UI
         private void FitTopBar()
         {
             // Setting an unchanged width is a no-op, so this cannot re-trigger layout endlessly.
-            _appTitleLabel.Width = _appTitleLabel.PreferredWidth;
+            int room = _topBar.Width - _topBar.Padding.Horizontal - _rightControls.Width;
+            _appTitleLabel.Width = Math.Max(0, Math.Min(_appTitleLabel.PreferredWidth, room));
             _clockLabel.Width    = _clockLabel.PreferredWidth;
 
             int needed = _topBar.Padding.Horizontal + _appTitleLabel.PreferredWidth
