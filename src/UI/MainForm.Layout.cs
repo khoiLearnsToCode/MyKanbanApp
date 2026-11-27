@@ -12,10 +12,10 @@ namespace KanbanDashboard.UI
         private Panel      _topBar;
         private Label      _appTitleLabel;
         private Label      _clockLabel;
-        private PillButton _addTaskButton;
-        private Button     _themeButton;
+        private RoundedButton _addTaskButton;
+        private RoundedButton _themeButton;
         private ViewTabs   _viewTabs;
-        private Button     _clearDoneButton;
+        private RoundedButton _clearDoneButton;
         private FlowLayoutPanel _rightControls;
 
         private TableLayoutPanel _boardLayout;
@@ -75,37 +75,11 @@ namespace KanbanDashboard.UI
 
             _viewTabs = new ViewTabs("Board", "Calendar", "Daily") { Margin = new Padding(0, 15, 12, 0) };
 
-            _themeButton = new Button
+            _themeButton     = new RoundedButton("Theme", 90)       { Margin = new Padding(0, 15, 12, 0) };
+            _clearDoneButton = new RoundedButton("Clear Done", 100) { Margin = new Padding(0, 15, 12, 0) };
+            _addTaskButton   = new RoundedButton("+ Add Task", 130, new Font("Segoe UI", 9.5f, FontStyle.Bold))
             {
-                Text      = "Theme",
-                AutoSize  = false,
-                Width     = 90,
-                Height    = 34,
-                FlatStyle = FlatStyle.Flat,
-                Margin    = new Padding(0, 15, 12, 0),
-                Cursor    = Cursors.Hand
-            };
-            _themeButton.FlatAppearance.BorderSize = 1;
-
-            _clearDoneButton = new Button
-            {
-                Text      = "Clear Done",
-                AutoSize  = false,
-                Width     = 100,
-                Height    = 34,
-                FlatStyle = FlatStyle.Flat,
-                Margin    = new Padding(0, 15, 12, 0),
-                Cursor    = Cursors.Hand
-            };
-            _clearDoneButton.FlatAppearance.BorderSize = 1;
-
-            _addTaskButton = new PillButton
-            {
-                Text   = "+ Add Task",
-                Width  = 130,
-                Height = 34,
-                Margin = new Padding(0, 15, 0, 0),
-                Font   = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                Margin = new Padding(0, 15, 0, 0)
             };
 
             rightControls.Controls.Add(_viewTabs);
@@ -167,27 +141,5 @@ namespace KanbanDashboard.UI
             BoardColumn.Done        => _doneColumn,
             _ => throw new ArgumentOutOfRangeException(nameof(column))
         };
-
-        private class PillButton : Button
-        {
-            public PillButton()
-            {
-                FlatStyle = FlatStyle.Flat;
-                FlatAppearance.BorderSize = 0;
-                Cursor = Cursors.Hand;
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            }
-
-            protected override void OnResize(EventArgs e)
-            {
-                base.OnResize(e);
-                if (Width <= 0 || Height <= 0) return;
-                using var path = ColorHelper.RoundedRectPath(
-                    new Rectangle(0, 0, Width, Height), Height / 2);
-                var old = Region;
-                Region = new Region(path);
-                old?.Dispose();
-            }
-        }
     }
 }

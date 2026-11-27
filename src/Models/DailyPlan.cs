@@ -11,8 +11,7 @@ namespace KanbanDashboard.Models
         public List<DailyItem> Items { get; set; } = new();
 
         /// <summary>
-        /// Set once the previous day's unfinished items were carried over (or the offer was
-        /// dismissed), so the carry-over banner is not shown again.
+        /// Set once the previous day's unfinished items were carried over, so it happens only once.
         /// </summary>
         public DateTime? CarriedFrom { get; set; }
     }
@@ -26,6 +25,9 @@ namespace KanbanDashboard.Models
 
         /// <summary>The board task this item refers to, if it was picked from the board.</summary>
         public Guid? TaskId { get; set; }
+
+        /// <summary>Left unfinished on an earlier day and moved into this day's plan.</summary>
+        public bool Carried { get; set; }
 
         public bool Done { get; set; }
 

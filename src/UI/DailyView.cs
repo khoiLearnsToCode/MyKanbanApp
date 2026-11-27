@@ -21,7 +21,6 @@ namespace KanbanDashboard.UI
         private const int PanelTitle   = 44;
         private const int RowHeight    = 36;
         private const int SectionRow   = 28;
-        private const int BannerHeight = 38;
         private const int InputHeight  = 38;
         private const int Gap          = 16;
 
@@ -34,7 +33,10 @@ namespace KanbanDashboard.UI
         private static readonly Font SectionFont  = new("Segoe UI", 8.5f, FontStyle.Bold);
         private static readonly CultureInfo En    = CultureInfo.InvariantCulture;
 
-        private enum HitKind { Toggle, Remove, OpenTask, Suggest, CarryOver, DismissCarry }
+        private enum HitKind { Toggle, Remove, Suggest }
+
+        /// <summary>Colour for items left over from an earlier day.</summary>
+        private static readonly Color CarriedColor = ColorTranslator.FromHtml("#e78284");
 
         private sealed class Hit
         {
@@ -82,12 +84,20 @@ namespace KanbanDashboard.UI
         public void SetData(AppData data)
         {
             _data = data;
+            RollOver();
             // The page background sets the field apart from the panel in light and dark themes.
             var bg    = Color(_data.Theme.BackgroundHex, System.Drawing.Color.FromArgb(48, 52, 70));
             var text  = Color(_data.Theme.TextHex, System.Drawing.Color.Gainsboro);
             _input.BackColor = bg;
             _input.ForeColor = text;
             Invalidate();
+        }
+
+        /// <summary>Puts the cursor in the "add to today's plan" field (Ctrl+T).</summary>
+        public void FocusInput()
+        {
+            _input.Focus();
+            _input.SelectAll();
         }
 
         /// <summary>Clears the input if it has focus and text. Returns true if it did (Esc).</summary>
@@ -121,16 +131,35 @@ namespace KanbanDashboard.UI
             !item.Done && (item.TaskId == null ||
                            (tasks.TryGetValue(item.TaskId.Value, out var t) && !t.IsCompleted));
 
-        /// <summary>The most recent earlier day with unfinished items, unless already handled today.</summary>
-        private DailyPlan CarryCandidate(Dictionary<Guid, TaskItem> tasks)
+        /// <summary>
+        /// Once per day: items left unfinished on the last planned day move into today's plan
+        /// (shown in red); finished ones stay behind with that day, so they drop off the list.
+        /// Called when data is set and on the minute tick, so it also happens at midnight.
+        /// </summary>
+        public void RollOver()
         {
             var today = DateTime.Today;
             if (PlanFor(today, create: false)?.CarriedFrom != null)
-                return null;
-            return _data.DailyPlans
-                .Where(p => p.Date.Date < today && p.Items.Any(i => StillOpen(i, tasks)))
+                return;
+
+            var tasks = TasksById();
+            var from = _data.DailyPlans
+                .Where(p => p.Date.Date < today)
                 .OrderByDescending(p => p.Date)
                 .FirstOrDefault();
+            var open = from?.Items.Where(i => StillOpen(i, tasks)).ToList();
+            if (open == null || open.Count == 0)
+                return;  // nothing to bring over; no need to create today's plan for it
+
+            var plan = PlanFor(today, create: true);
+            int at = 0;  // leftovers go first, in their old order, ahead of anything added today
+            foreach (var item in open)
+                if (item.TaskId == null || plan.Items.All(i => i.TaskId != item.TaskId))
+                    plan.Items.Insert(at++, new DailyItem { Text = item.Text, TaskId = item.TaskId, Carried = true });
+            plan.CarriedFrom = from.Date.Date;
+            _hover = null;
+            PlanChanged?.Invoke(this, EventArgs.Empty);
+            Invalidate();
         }
 
         private void AddFreeItem(string text)
@@ -146,20 +175,6 @@ namespace KanbanDashboard.UI
         {
             PlanFor(DateTime.Today, create: true).Items.Add(new DailyItem { Text = task.Title, TaskId = task.Id });
             Changed(scrollPlanToEnd: true);
-        }
-
-        private void CarryOver(DailyPlan from, bool keepItems)
-        {
-            var tasks = TasksById();
-            var today = PlanFor(DateTime.Today, create: true);
-            if (keepItems)
-            {
-                foreach (var item in from.Items.Where(i => StillOpen(i, tasks)))
-                    if (item.TaskId == null || today.Items.All(i => i.TaskId != item.TaskId))
-                        today.Items.Add(new DailyItem { Text = item.Text, TaskId = item.TaskId });
-            }
-            today.CarriedFrom = from.Date.Date;
-            Changed(scrollPlanToEnd: false);
         }
 
         private void Changed(bool scrollPlanToEnd)
@@ -200,8 +215,9 @@ namespace KanbanDashboard.UI
                      new Rectangle(area.Left + 4, area.Top + 6, area.Width / 2, 38), text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             string progress = items.Count == 0 ? "Plan your day: pick tasks from your board or type your own."
                                                : $"{done} of {items.Count} done";
-            var progressRect = new Rectangle(area.Left + 6, area.Top + 46, 360, 22);
-            DrawText(g, progress, SubFont, progressRect, soft, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            var progressRect = new Rectangle(area.Left + 6, area.Top + 46, area.Width - 12, 22);
+            DrawText(g, progress, SubFont, progressRect, soft,
+                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (items.Count > 0)
             {
                 int barX = area.Left + 6 + TextRenderer.MeasureText(progress, SubFont).Width + 10;
@@ -245,38 +261,6 @@ namespace KanbanDashboard.UI
                      text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 
             int y = panelRect.Y + PanelTitle;
-
-            // Carry-over offer for yesterday's (or the last planned day's) unfinished items
-            var carry = CarryCandidate(tasks);
-            if (carry != null)
-            {
-                int count  = carry.Items.Count(i => StillOpen(i, tasks));
-                var banner = new Rectangle(panelRect.X + 10, y, panelRect.Width - 20, BannerHeight - 6);
-                using (var path  = ColorHelper.RoundedRectPath(banner, 7))
-                using (var brush = new SolidBrush(ColorHelper.Blend(panel, accent, 0.16f)))
-                    g.FillPath(brush, path);
-
-                string when = carry.Date.Date == DateTime.Today.AddDays(-1) ? "yesterday"
-                                                                           : carry.Date.ToString("ddd, MMM d", En);
-                DrawText(g, $"↻  {count} unfinished from {when}", SubFont,
-                         new Rectangle(banner.X + 12, banner.Y, banner.Width - 160, banner.Height), text,
-                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-                var dismiss = new Rectangle(banner.Right - 30, banner.Y, 26, banner.Height);
-                var carryBtn = new Rectangle(dismiss.X - 92, banner.Y + 5, 86, banner.Height - 10);
-                AddHit(HitKind.CarryOver, carryBtn).Item = null;
-                AddHit(HitKind.DismissCarry, dismiss);
-
-                bool hotCarry = _hover?.Kind == HitKind.CarryOver;
-                using (var path  = ColorHelper.RoundedRectPath(carryBtn, 5))
-                using (var brush = new SolidBrush(hotCarry ? ColorHelper.Soften(accent, 0.15f) : accent))
-                    g.FillPath(brush, path);
-                DrawText(g, "Carry over", MetaFont, carryBtn, ColorHelper.ContrastColor(accent),
-                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                DrawText(g, "✕", MetaFont, dismiss, _hover?.Kind == HitKind.DismissCarry ? text : soft,
-                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                y += BannerHeight;
-            }
 
             // Input field at the bottom
             _inputField = new Rectangle(panelRect.X + 12, panelRect.Bottom - InputHeight - 12, panelRect.Width - 24, InputHeight);
@@ -329,9 +313,11 @@ namespace KanbanDashboard.UI
                 g.FillPath(brush, path);
             }
 
-            // Check circle
+            // Check circle; a click anywhere on the row ticks it (the remove button wins over it)
             var box = new Rectangle(row.X + 14, row.Y + (row.Height - 18) / 2, 18, 18);
-            AddHit(HitKind.Toggle, Rectangle.FromLTRB(row.X, row.Y, box.Right + 6, row.Bottom)).Item = item;
+            var toggle = AddHit(HitKind.Toggle, row);
+            toggle.Item = item;
+            toggle.Task = task;
             if (item.Done)
             {
                 using var fill = new SolidBrush(accent);
@@ -341,8 +327,7 @@ namespace KanbanDashboard.UI
             }
             else
             {
-                bool hotBox = _hover?.Kind == HitKind.Toggle && _hover.Item == item;
-                using var ring = new Pen(hotBox ? accent : ColorHelper.Blend(panel, text, 0.45f), 1.6f);
+                using var ring = new Pen(rowHover ? accent : ColorHelper.Blend(panel, text, 0.45f), 1.6f);
                 g.DrawEllipse(ring, box);
             }
 
@@ -372,13 +357,9 @@ namespace KanbanDashboard.UI
 
             string label = task?.Title ?? item.Text;
             var labelRect = Rectangle.FromLTRB(box.Right + 12, row.Y, textRight, row.Bottom);
-            if (task != null)
-            {
-                var open = AddHit(HitKind.OpenTask, labelRect);
-                open.Item = item;
-                open.Task = task;
-            }
-            var labelColor = item.Done ? ColorHelper.Blend(text, panel, 0.5f) : text;
+            var labelColor = item.Done    ? ColorHelper.Blend(text, panel, 0.5f)
+                           : item.Carried ? CarriedColor
+                           : text;
             DrawText(g, label, item.Done ? ItemDoneFont : ItemFont, labelRect, labelColor,
                      TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
@@ -455,7 +436,13 @@ namespace KanbanDashboard.UI
             var accent = Color(_data.Theme.ChillColumnHex, System.Drawing.Color.SteelBlue);
             using (var pen = new Pen(hover ? accent : ColorHelper.Blend(panel, text, 0.35f), 1.4f))
                 g.DrawEllipse(pen, plus);
-            DrawText(g, "+", ItemFont, plus, hover ? accent : soft, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            // Drawn as two lines: a "+" glyph sits off-centre because of the font's built-in spacing.
+            float cx = plus.X + plus.Width / 2f, cy = plus.Y + plus.Height / 2f, arm = 4.5f;
+            using (var cross = new Pen(hover ? accent : soft, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(cross, cx - arm, cy, cx + arm, cy);
+                g.DrawLine(cross, cx, cy - arm, cx, cy + arm);
+            }
 
             string due = DueText(task);
             int dueW   = TextRenderer.MeasureText(due, MetaFont).Width;
@@ -533,36 +520,40 @@ namespace KanbanDashboard.UI
             for (int i = _hits.Count - 1; i >= 0; i--)
             {
                 var hit = _hits[i];
-                var clip = hit.Kind == HitKind.Suggest ? _suggestList
-                         : hit.Kind is HitKind.CarryOver or HitKind.DismissCarry ? hit.Bounds
-                         : _planList;
+                var clip = hit.Kind == HitKind.Suggest ? _suggestList : _planList;
                 if (hit.Bounds.Contains(p) && clip.Contains(p))
                     return hit;
             }
             return null;
         }
 
-        // Hovering anywhere on a plan row highlights it (and reveals its remove button).
-        private Hit RowHoverAt(Point p)
-        {
-            var hit = HitAt(p);
-            if (hit != null) return hit;
-            if (!_planList.Contains(p)) return null;
-            return _hits.FirstOrDefault(h => h.Kind == HitKind.Toggle &&
-                                             p.Y >= h.Bounds.Top && p.Y < h.Bounds.Bottom) is { } toggle
-                ? new Hit { Kind = HitKind.OpenTask, Bounds = toggle.Bounds, Item = toggle.Item }
-                : null;
-        }
-
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            var hit = RowHoverAt(e.Location);
+            var hit = HitAt(e.Location);
             if (hit?.Kind == _hover?.Kind && hit?.Item == _hover?.Item && ReferenceEquals(hit?.Task, _hover?.Task))
                 return;
             _hover = hit;
-            Cursor = hit != null && (hit.Kind != HitKind.OpenTask || hit.Task != null) ? Cursors.Hand : Cursors.Default;
+            Cursor = hit != null ? Cursors.Hand : Cursors.Default;
             Invalidate();
+        }
+
+        // Double-clicking a row picked from the board opens that task. The first click of the
+        // double-click already ticked the row, so undo that.
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            var hit = HitAt(e.Location);
+            if (e.Button != MouseButtons.Left || hit?.Kind != HitKind.Toggle || hit.Task == null) return;
+            Toggle(hit.Item);
+            TaskClicked?.Invoke(this, hit.Task);
+        }
+
+        private void Toggle(DailyItem item)
+        {
+            item.Done   = !item.Done;
+            item.DoneAt = item.Done ? DateTime.Now : null;
+            Changed(scrollPlanToEnd: false);
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -582,24 +573,14 @@ namespace KanbanDashboard.UI
             switch (hit?.Kind)
             {
                 case HitKind.Toggle:
-                    hit.Item.Done   = !hit.Item.Done;
-                    hit.Item.DoneAt = hit.Item.Done ? DateTime.Now : null;
-                    Changed(scrollPlanToEnd: false);
+                    Toggle(hit.Item);
                     break;
                 case HitKind.Remove:
                     PlanFor(DateTime.Today, create: false)?.Items.Remove(hit.Item);
                     Changed(scrollPlanToEnd: false);
                     break;
-                case HitKind.OpenTask when hit.Task != null:
-                    TaskClicked?.Invoke(this, hit.Task);
-                    break;
                 case HitKind.Suggest:
                     AddTask(hit.Task);
-                    break;
-                case HitKind.CarryOver:
-                case HitKind.DismissCarry:
-                    var from = CarryCandidate(TasksById());
-                    if (from != null) CarryOver(from, keepItems: hit.Kind == HitKind.CarryOver);
                     break;
             }
         }

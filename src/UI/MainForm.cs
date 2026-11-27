@@ -151,7 +151,9 @@ namespace KanbanDashboard.UI
             if (e.KeyCode == Keys.T && e.Control)
             {
                 e.SuppressKeyPress = true;
-                if (_dragCard == null)
+                if (_dailyView?.Visible == true)
+                    _dailyView.FocusInput();  // on the Daily tab, Ctrl+T adds to today's plan
+                else if (_dragCard == null)
                     AddTask();
             }
             else if (e.KeyCode == Keys.Escape)
@@ -215,8 +217,12 @@ namespace KanbanDashboard.UI
             // Overdue colouring is time-based; the calendar repaints only while it is on screen.
             if (_calendarView?.Visible == true)
                 _calendarView.Invalidate();
-            if (_dailyView?.Visible == true)
-                _dailyView.Invalidate();
+            if (_dailyView != null)
+            {
+                _dailyView.RollOver();  // after midnight, brings yesterday's unfinished items over
+                if (_dailyView.Visible)
+                    _dailyView.Invalidate();
+            }
         }
 
         private static readonly string[] ViewNames = { "Board", "Calendar", "Daily" };
@@ -410,24 +416,29 @@ namespace KanbanDashboard.UI
             _clockLabel.BackColor = background;
             _clockLabel.ForeColor = ColorHelper.Soften(primary, 0.15f);
 
-            _themeButton.BackColor = panel;
-            _themeButton.ForeColor = text;
-            _themeButton.FlatAppearance.BorderColor = ColorHelper.Soften(text, 0.6f);
+            var outline = ColorHelper.Soften(text, 0.6f);
 
             _viewTabs.BackColor   = background;
             _viewTabs.FieldColor  = panel;
             _viewTabs.ForeColor   = text;
-            _viewTabs.BorderColor = ColorHelper.Soften(text, 0.6f);
+            _viewTabs.BorderColor = outline;
             _viewTabs.AccentColor = primary;
             _viewTabs.Invalidate();
 
-            var doneAccent = ColorHelper.ParseHexOrDefault(theme.DoneColumnHex, Color.SeaGreen);
-            _clearDoneButton.BackColor = panel;
-            _clearDoneButton.ForeColor = doneAccent;
-            _clearDoneButton.FlatAppearance.BorderColor = doneAccent;
+            var clearColor = ColorTranslator.FromHtml("#e78284");
+            StyleButton(_themeButton,     panel,   outline,    text);
+            StyleButton(_clearDoneButton, panel,   clearColor, clearColor);
+            // Filled like the selected tab, with the same text colour rule.
+            StyleButton(_addTaskButton,   primary, primary,    ColorHelper.ContrastColor(primary));
 
-            _addTaskButton.BackColor = primary;
-            _addTaskButton.ForeColor = Color.White;
+            void StyleButton(RoundedButton button, Color fill, Color border, Color fore)
+            {
+                button.BackColor   = background;
+                button.FieldColor  = fill;
+                button.BorderColor = border;
+                button.ForeColor   = fore;
+                button.Invalidate();
+            }
 
             _urgentColumn.SetAccentColor(ColorHelper.ParseHexOrDefault(theme.UrgentColumnHex,           Color.IndianRed));
             _prioritizedColumn.SetAccentColor(ColorHelper.ParseHexOrDefault(theme.PrioritizedColumnHex, Color.Orange));
