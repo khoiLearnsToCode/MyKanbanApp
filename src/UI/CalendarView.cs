@@ -168,7 +168,7 @@ namespace KanbanDashboard.UI
         {
             AddHit(HitKind.Day, cell, date);
 
-            // Today stands out at a glance: tinted with the Done colour at 10% and outlined in blue.
+            // Today stands out at a glance: outlined in the Done colour and tinted with it at 10%.
             if (date == DateTime.Today)
             {
                 var done = ColorHelper.ParseHexOrDefault(_theme.DoneColumnHex, Color.SeaGreen);
@@ -176,7 +176,7 @@ namespace KanbanDashboard.UI
                 using (var tint = new SolidBrush(Color.FromArgb(26, done)))
                     g.FillRectangle(tint, box);
                 g.SmoothingMode = SmoothingMode.None;  // crisp 2px edges
-                using (var border = new Pen(accent, 2f) { Alignment = PenAlignment.Inset })
+                using (var border = new Pen(done, 2f) { Alignment = PenAlignment.Inset })
                     g.DrawRectangle(border, box);
             }
 
