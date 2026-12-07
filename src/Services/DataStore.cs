@@ -114,6 +114,7 @@ namespace KanbanDashboard.Services
                 data.Theme ??= AppTheme.CatppuccinFrappe();
                 data.View  ??= data.ShowCalendar ? "Calendar" : "Board";
 
+                data.DismissedFeedIds ??= new();
                 data.DailyPlans ??= new();
                 data.DailyPlans.RemoveAll(p => p == null || p.Date < DateTime.Today.AddDays(-60));
                 foreach (var plan in data.DailyPlans)

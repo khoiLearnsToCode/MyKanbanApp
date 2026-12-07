@@ -20,6 +20,7 @@ namespace KanbanDashboard.UI
         public MainForm()
         {
             BuildLayout();
+            FocusLog.Attach(this);
             WireEvents();
 
             _data = _store.Load();
@@ -44,6 +45,13 @@ namespace KanbanDashboard.UI
         {
             _addTaskButton.Click   += (_, _) => AddTask();
             _themeButton.Click     += (_, _) => EditTheme();
+            // Left click syncs (asking for the address the first time); right click changes the address.
+            _syncButton.MouseUp    += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Left && _syncButton.ClientRectangle.Contains(e.Location)) _ = SyncCalendarAsync();
+                else if (e.Button == MouseButtons.Right) EditFeedAddress();
+            };
+            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar (right-click to change the address)");
             _viewTabs.SelectedIndexChanged += (_, _) => { SetView(ViewNames[_viewTabs.SelectedIndex]); SaveBoard(); };
             _clearDoneButton.Click += (_, _) => ClearDone();
 
@@ -324,6 +332,7 @@ namespace KanbanDashboard.UI
                 return;
 
             _data.Tasks.Remove(task);
+            RememberDismissed(task);
             RenderBoard();
             SaveBoard();
         }
@@ -380,9 +389,98 @@ namespace KanbanDashboard.UI
             if (confirm != DialogResult.Yes)
                 return;
 
+            foreach (var t in _data.Tasks.Where(t => t.Column == BoardColumn.Done))
+                RememberDismissed(t);
             _data.Tasks.RemoveAll(t => t.Column == BoardColumn.Done);
             RenderBoard();
             SaveBoard();
+        }
+
+        // ---- calendar feed (LMS) -----------------------------------------------------------------
+
+        private readonly ToolTip _syncToolTip = new();
+        private bool _syncing;
+
+        private bool EditFeedAddress()
+        {
+            using var dialog = new FeedDialog(_data.CalendarFeedUrl, _data.Theme);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return false;
+            _data.CalendarFeedUrl = dialog.FeedUrl;
+            SaveBoard();
+            return _data.CalendarFeedUrl != null;
+        }
+
+        private async System.Threading.Tasks.Task SyncCalendarAsync()
+        {
+            if (_syncing) return;  // a click while syncing does nothing
+            if (_data.CalendarFeedUrl == null && !EditFeedAddress()) return;
+
+            _syncing = true;
+            _syncButton.Text = "Syncing…";
+
+            // Download and parse off the UI thread...
+            List<CalendarFeed.Event> events = null;
+            Exception error = null;
+            try
+            {
+                var ics = await CalendarFeed.DownloadAsync(_data.CalendarFeedUrl).ConfigureAwait(false);
+                events  = CalendarFeed.Parse(ics);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            // ...then change the board on the UI thread, whichever thread we resumed on.
+            if (IsDisposed) return;
+            if (InvokeRequired) Invoke(new Action(() => FinishSync(events, error)));
+            else FinishSync(events, error);
+        }
+
+        private const string SyncLabel = "↻ Sync";
+        private System.Windows.Forms.Timer _syncLabelTimer;
+
+        private void FinishSync(List<CalendarFeed.Event> events, Exception error)
+        {
+            _syncing = false;
+            if (error != null)
+            {
+                _syncButton.Text = SyncLabel;
+                MessageBox.Show(this, "Could not sync the calendar:\n" + error.Message +
+                    "\n\nRight-click the Sync button to check the address.", "Khoi's Kanban",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var result = CalendarFeed.Merge(_data.Tasks, events, DateTime.Now, _data.DismissedFeedIds);
+            _data.LastFeedSync = DateTime.Now;
+            DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
+            RenderBoard();
+            SaveBoard();
+
+            // Show the outcome on the button for a few seconds.
+            _syncButton.Text = "✓ " + result.Summary;
+            _syncLabelTimer ??= new System.Windows.Forms.Timer { Interval = 4000 };
+            _syncLabelTimer.Stop();
+            _syncLabelTimer.Tick -= ResetSyncLabel;
+            _syncLabelTimer.Tick += ResetSyncLabel;
+            _syncLabelTimer.Start();
+        }
+
+        private void ResetSyncLabel(object sender, EventArgs e)
+        {
+            _syncLabelTimer.Stop();
+            if (!_syncing) _syncButton.Text = SyncLabel;
+        }
+
+        // An imported event you deleted stays deleted on the next sync.
+        private void RememberDismissed(TaskItem task)
+        {
+            if (task.ExternalId == null || _data.DismissedFeedIds.Contains(task.ExternalId)) return;
+            _data.DismissedFeedIds.Add(task.ExternalId);
+            if (_data.DismissedFeedIds.Count > 500)
+                _data.DismissedFeedIds.RemoveRange(0, _data.DismissedFeedIds.Count - 500);
         }
 
         private void EditTheme()
@@ -427,6 +525,7 @@ namespace KanbanDashboard.UI
 
             var clearColor = ColorTranslator.FromHtml("#e78284");
             StyleButton(_themeButton,     panel,   outline,    text);
+            StyleButton(_syncButton,      panel,   outline,    text);
             StyleButton(_clearDoneButton, panel,   clearColor, clearColor);
             // Filled like the selected tab, with the same text colour rule.
             StyleButton(_addTaskButton,   primary, primary,    ColorHelper.ContrastColor(primary));

@@ -15,5 +15,13 @@ namespace KanbanDashboard.Models
         public bool ShowCalendar { get; set; }
 
         public List<DailyPlan> DailyPlans { get; set; } = new();
+
+        /// <summary>Private iCalendar (.ics) address, e.g. the LMS calendar, synced by the Sync button.</summary>
+        public string CalendarFeedUrl { get; set; }
+
+        public System.DateTime? LastFeedSync { get; set; }
+
+        /// <summary>UIDs of imported events you deleted or cleared, so a sync does not add them back.</summary>
+        public List<string> DismissedFeedIds { get; set; } = new();
     }
 }

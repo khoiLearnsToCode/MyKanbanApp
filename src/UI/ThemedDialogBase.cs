@@ -42,6 +42,7 @@ namespace KanbanDashboard.UI
             Font            = new Font("Segoe UI", 9.5f);
             BackColor       = _bg;
             ForeColor       = _text;
+            FocusLog.Attach(this);
         }
 
         protected void MakeDraggable(Control c)

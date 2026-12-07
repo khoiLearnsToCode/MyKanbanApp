@@ -168,6 +168,18 @@ namespace KanbanDashboard.UI
         {
             AddHit(HitKind.Day, cell, date);
 
+            // Today stands out at a glance: tinted with the Done colour at 10% and outlined in blue.
+            if (date == DateTime.Today)
+            {
+                var done = ColorHelper.ParseHexOrDefault(_theme.DoneColumnHex, Color.SeaGreen);
+                var box  = Rectangle.FromLTRB(cell.Left + 1, cell.Top + 1, cell.Right - 1, cell.Bottom - 1);
+                using (var tint = new SolidBrush(Color.FromArgb(26, done)))
+                    g.FillRectangle(tint, box);
+                g.SmoothingMode = SmoothingMode.None;  // crisp 2px edges
+                using (var border = new Pen(accent, 2f) { Alignment = PenAlignment.Inset })
+                    g.DrawRectangle(border, box);
+            }
+
             // Day number (in a filled circle for today, accent-coloured when the day has tasks)
             var numberRect = new Rectangle(cell.X + 6, cell.Y + 4, 24, 22);
             string number = date.Day.ToString(En);
