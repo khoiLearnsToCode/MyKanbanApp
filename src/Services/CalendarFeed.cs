@@ -25,6 +25,7 @@ namespace KanbanDashboard.Services
             public DateTime  Start;            // local time
             public DateTime? End;              // local time
             public bool      Cancelled;
+            public string    Category    = "";
 
             /// <summary>
             /// Fingerprint of what the task shows (title, times, description, location). Feeds
@@ -108,6 +109,7 @@ namespace KanbanDashboard.Services
                     case "LOCATION":      current.Location = Unescape(value).Trim(); break;
                     case "DTSTART":       current.Start = ParseDate(head, value); break;
                     case "DTEND":         current.End = ParseDate(head, value); break;
+                    case "CATEGORIES":    current.Category = Unescape(value).Trim(); break;
                     case "STATUS":        current.Cancelled = value.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase); break;
                 }
             }
@@ -179,12 +181,20 @@ namespace KanbanDashboard.Services
         /// Brings the board in line with the feed. Events that already ended are not added (so an
         /// old semester does not flood the board); tasks you completed are never changed back.
         /// </summary>
+        public const string FeedSource = "feed";
+
+        /// <summary>Source name for an imported file: the file name, so a re-downloaded copy of the
+        /// same plan still updates the tasks it created.</summary>
+        public static string FileSource(string path) => "file:" + System.IO.Path.GetFileName(path).ToLowerInvariant();
+
         public static Result Merge(List<TaskItem> tasks, IReadOnlyList<Event> events, DateTime now,
-                                   ICollection<string> dismissed = null)
+                                   ICollection<string> dismissed = null, string source = FeedSource)
         {
             var result = new Result();
-            var byUid  = tasks.Where(t => t.ExternalId != null)
+            // Only this calendar's tasks are matched, updated or removed.
+            var byUid  = tasks.Where(t => t.ExternalId != null && (t.ExternalSource ?? FeedSource) == source)
                               .GroupBy(t => t.ExternalId).ToDictionary(g => g.Key, g => g.First());
+            foreach (var t in byUid.Values) t.ExternalSource = source;
             var inFeed = new HashSet<string>();
 
             foreach (var ev in events)
@@ -206,10 +216,12 @@ namespace KanbanDashboard.Services
                     {
                         Title         = Title(ev),
                         Description   = Description(ev),
-                        DueAt         = ev.Start,
-                        Column        = BoardColumn.Chill,  // DeadlineService then places it by its time
-                        ExternalId    = ev.Uid,
-                        ExternalStamp = ev.Stamp
+                        DueAt          = ev.Start,
+                        // CATEGORIES may name a column; DeadlineService still moves it up as the time nears.
+                        Column         = ColumnFor(ev.Category),
+                        ExternalId     = ev.Uid,
+                        ExternalSource = source,
+                        ExternalStamp  = ev.Stamp
                     });
                     result.Added++;
                 }
@@ -238,6 +250,14 @@ namespace KanbanDashboard.Services
                 result.Removed++;
             }
             return result;
+        }
+
+        private static BoardColumn ColumnFor(string category)
+        {
+            foreach (var name in (category ?? "").Split(','))
+                if (Enum.TryParse<BoardColumn>(name.Trim(), ignoreCase: true, out var column) && column != BoardColumn.Done)
+                    return column;
+            return BoardColumn.Chill;
         }
 
         private static string Title(Event ev) => ev.Summary.Length > 0 ? ev.Summary : "(untitled event)";

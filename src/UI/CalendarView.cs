@@ -384,7 +384,7 @@ namespace KanbanDashboard.UI
             base.Dispose(disposing);
         }
 
-        private sealed class ThemedMenuRenderer : ToolStripProfessionalRenderer
+        internal sealed class ThemedMenuRenderer : ToolStripProfessionalRenderer
         {
             private readonly Color _back, _text, _hover, _border;
 

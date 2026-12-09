@@ -49,9 +49,9 @@ namespace KanbanDashboard.UI
             _syncButton.MouseUp    += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left && _syncButton.ClientRectangle.Contains(e.Location)) _ = SyncCalendarAsync();
-                else if (e.Button == MouseButtons.Right) EditFeedAddress();
+                else if (e.Button == MouseButtons.Right) ShowSyncMenu();
             };
-            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar (right-click to change the address)");
+            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar (right-click to import an .ics file or change the address)");
             _viewTabs.SelectedIndexChanged += (_, _) => { SetView(ViewNames[_viewTabs.SelectedIndex]); SaveBoard(); };
             _clearDoneButton.Click += (_, _) => ClearDone();
 
@@ -401,6 +401,61 @@ namespace KanbanDashboard.UI
         private readonly ToolTip _syncToolTip = new();
         private bool _syncing;
 
+        private void ShowSyncMenu()
+        {
+            var panel = ColorHelper.ParseHexOrDefault(_data.Theme.PanelHex, Color.FromArgb(41, 44, 60));
+            var text  = ColorHelper.ParseHexOrDefault(_data.Theme.TextHex,  Color.Gainsboro);
+            var menu  = new ContextMenuStrip
+            {
+                Renderer        = new CalendarView.ThemedMenuRenderer(panel, text),
+                ShowImageMargin = false,
+                Font            = Font
+            };
+            menu.Items.Add(new ToolStripMenuItem("Import .ics file…", null, (_, _) => BeginInvoke(new Action(ImportCalendarFile))) { ForeColor = text });
+            menu.Items.Add(new ToolStripMenuItem("Change calendar address…", null, (_, _) => BeginInvoke(new Action(() => EditFeedAddress()))) { ForeColor = text });
+            menu.Closed += (_, _) => BeginInvoke(new Action(menu.Dispose));
+            menu.Show(_syncButton, new Point(0, _syncButton.Height + 2));
+        }
+
+        /// <summary>
+        /// Adds the events of a calendar file (e.g. a study plan) as tasks. Importing the same file
+        /// again, even after editing it, updates those tasks instead of adding them twice.
+        /// </summary>
+        private void ImportCalendarFile()
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title  = "Import calendar file",
+                Filter = "Calendar files (*.ics)|*.ics|All files (*.*)|*.*"
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                ImportCalendarFile(dialog.FileName);
+        }
+
+        private void ImportCalendarFile(string path)
+        {
+            CalendarFeed.Result result;
+            try
+            {
+                var ics = System.IO.File.ReadAllText(path);
+                if (!ics.TrimStart('﻿', ' ', '\r', '\n').StartsWith("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+                    throw new FormatException("This is not a calendar (.ics) file.");
+                result = CalendarFeed.Merge(_data.Tasks, CalendarFeed.Parse(ics), DateTime.Now,
+                                            _data.DismissedFeedIds, CalendarFeed.FileSource(path));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not import the file:\n" + ex.Message, "Khoi's Kanban",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
+            RenderBoard();
+            SaveBoard();
+            ShowSyncResult(result);
+        }
+
         private bool EditFeedAddress()
         {
             using var dialog = new FeedDialog(_data.CalendarFeedUrl, _data.Theme);
@@ -458,8 +513,12 @@ namespace KanbanDashboard.UI
             DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
             RenderBoard();
             SaveBoard();
+            ShowSyncResult(result);
+        }
 
-            // Show the outcome on the button for a few seconds.
+        // Shows the outcome on the Sync button for a few seconds.
+        private void ShowSyncResult(CalendarFeed.Result result)
+        {
             _syncButton.Text = "✓ " + result.Summary;
             _syncLabelTimer ??= new System.Windows.Forms.Timer { Interval = 4000 };
             _syncLabelTimer.Stop();
