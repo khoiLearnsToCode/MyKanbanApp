@@ -23,7 +23,7 @@ namespace KanbanDashboard.Models
         /// <summary>The calendar event's UID when the task was imported from a calendar feed.</summary>
         public string ExternalId { get; set; }
 
-        /// <summary>The event's LAST-MODIFIED when last imported; the task is refreshed only when it changes.</summary>
+        /// <summary>Fingerprint of the event's content when last imported; the task is refreshed only when it changes.</summary>
         public string ExternalStamp { get; set; }
 
         public bool IsOverdue => DueAt.HasValue && !IsCompleted && DateTime.Now > DueAt.Value;

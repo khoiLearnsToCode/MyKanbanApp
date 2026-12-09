@@ -24,9 +24,27 @@ namespace KanbanDashboard.Services
             public string    Location    = "";
             public DateTime  Start;            // local time
             public DateTime? End;              // local time
-            public string    Stamp       = ""; // LAST-MODIFIED, SEQUENCE or DTSTAMP
             public bool      Cancelled;
+
+            /// <summary>
+            /// Fingerprint of what the task shows (title, times, description, location). Feeds
+            /// cannot be trusted to bump LAST-MODIFIED, and DTSTAMP/SEQUENCE change on every
+            /// download, so changes are detected from the content itself.
+            /// </summary>
+            public string Stamp
+            {
+                get
+                {
+                    var key = string.Join("\u001F", Summary, Start.ToString("O"), End?.ToString("O") ?? "",
+                                          Description, Location);
+                    var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key));
+                    return StampPrefix + Convert.ToHexString(hash, 0, 12);
+                }
+            }
         }
+
+        /// <summary>Marks stamps made by content hashing (older versions stored LAST-MODIFIED).</summary>
+        private const string StampPrefix = "h1:";
 
         public sealed class Result
         {
@@ -91,8 +109,6 @@ namespace KanbanDashboard.Services
                     case "DTSTART":       current.Start = ParseDate(head, value); break;
                     case "DTEND":         current.End = ParseDate(head, value); break;
                     case "STATUS":        current.Cancelled = value.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase); break;
-                    case "LAST-MODIFIED": current.Stamp = value.Trim(); break;
-                    case "SEQUENCE":      if (current.Stamp.Length == 0) current.Stamp = "seq" + value.Trim(); break;
                 }
             }
             return events;
@@ -196,6 +212,12 @@ namespace KanbanDashboard.Services
                         ExternalStamp = ev.Stamp
                     });
                     result.Added++;
+                }
+                else if (task.ExternalStamp?.StartsWith(StampPrefix) != true)
+                {
+                    // Imported by an older version (LAST-MODIFIED stamp): adopt the new fingerprint
+                    // without rewriting the task, so your own edits are not overwritten by the upgrade.
+                    task.ExternalStamp = ev.Stamp;
                 }
                 else if (task.ExternalStamp != ev.Stamp && !task.IsCompleted)
                 {
