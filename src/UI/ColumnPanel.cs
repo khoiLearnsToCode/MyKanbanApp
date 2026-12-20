@@ -110,6 +110,9 @@ namespace KanbanDashboard.UI
             private const int BarRight = 4;
             private const int MinThumb = 22;
 
+            private const int WheelStep = 150;  // pixels per wheel notch, about one card
+            private int _wheelRemainder;
+
             public Color ContentBackColor
             {
                 get => _content.BackColor;
@@ -164,17 +167,8 @@ namespace KanbanDashboard.UI
                 Controls.Add(_track);
 
                 Resize += (_, _) => Relayout();
-                // Cards can move between columns, so wheel forwarding follows the parent.
-                _content.ControlAdded += (_, e) =>
-                {
-                    HookMouseWheel(e.Control, hook: true);
-                    if (!_updating) RefreshScroll();
-                };
-                _content.ControlRemoved += (_, e) =>
-                {
-                    HookMouseWheel(e.Control, hook: false);
-                    if (!_updating) RefreshScroll();
-                };
+                _content.ControlAdded   += (_, _) => { if (!_updating) RefreshScroll(); };
+                _content.ControlRemoved += (_, _) => { if (!_updating) RefreshScroll(); };
             }
 
             public void SetScrollColors(Color panelBg, Color text)
@@ -224,30 +218,45 @@ namespace KanbanDashboard.UI
                 }
             }
 
+            // Windows passes wheel messages from the cards up to this panel, so this is the only
+            // handler: handling them on the cards too would scroll several times per notch.
             protected override void OnMouseWheel(MouseEventArgs e)
             {
                 base.OnMouseWheel(e);
-                ApplyScroll(_scrollPx - e.Delta / 120 * 50);
-            }
+                if (e is HandledMouseEventArgs handled) handled.Handled = true;
 
-            private void OnForwardedWheel(object sender, MouseEventArgs e)
-                => ApplyScroll(_scrollPx - e.Delta / 120 * 50);
-
-            private void HookMouseWheel(Control c, bool hook)
-            {
-                if (hook) c.MouseWheel += OnForwardedWheel;
-                else      c.MouseWheel -= OnForwardedWheel;
-                foreach (Control child in c.Controls)
-                    HookMouseWheel(child, hook);
+                // Touchpads send fractions of a notch; keep what is left over for the next event.
+                _wheelRemainder += e.Delta * WheelStep;
+                int pixels       = _wheelRemainder / SystemInformation.MouseWheelScrollDelta;
+                _wheelRemainder -= pixels * SystemInformation.MouseWheelScrollDelta;
+                ApplyScroll(_scrollPx - pixels);
             }
 
             private void ApplyScroll(int target)
             {
                 int maxScroll = Math.Max(0, TotalContentHeight() - Height);
                 _scrollPx     = Math.Clamp(target, 0, maxScroll);
-                _content.Top  = -_scrollPx;
+                if (_content.Top == -_scrollPx)
+                {
+                    UpdateThumb();
+                    return;
+                }
+
+                _content.Top = -_scrollPx;
                 UpdateThumb();
+
+                // Moving the content copies what is on screen and leaves the uncovered part to be
+                // painted later. During fast scrolling the next move would copy those unpainted
+                // parts and smear broken pieces of cards, so paint them before returning.
+                if (IsHandleCreated)
+                    RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, RDW_UPDATENOW | RDW_ALLCHILDREN);
             }
+
+            private const uint RDW_ALLCHILDREN = 0x0080;
+            private const uint RDW_UPDATENOW   = 0x0100;
+
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
 
             private void Relayout()
             {
