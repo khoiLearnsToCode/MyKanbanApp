@@ -19,6 +19,9 @@ namespace KanbanDashboard.Models
         /// <summary>Private iCalendar (.ics) address, e.g. the LMS calendar, synced by the Sync button.</summary>
         public string CalendarFeedUrl { get; set; }
 
+        /// <summary>Gemini model that reads pictures; null uses the default.</summary>
+        public string GeminiModel { get; set; }
+
         public System.DateTime? LastFeedSync { get; set; }
 
         /// <summary>UIDs of imported events you deleted or cleared, so a sync does not add them back.</summary>

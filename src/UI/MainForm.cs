@@ -44,14 +44,13 @@ namespace KanbanDashboard.UI
         private void WireEvents()
         {
             _addTaskButton.Click   += (_, _) => AddTask();
-            _themeButton.Click     += (_, _) => EditTheme();
-            // Left click syncs (asking for the address the first time); right click changes the address.
             _syncButton.MouseUp    += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left && _syncButton.ClientRectangle.Contains(e.Location)) _ = SyncCalendarAsync();
-                else if (e.Button == MouseButtons.Right) ShowSyncMenu();
             };
-            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar (right-click to import an .ics file or change the address)");
+            _moreButton.Click      += (_, _) => ShowMoreMenu();
+            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar");
+            _syncToolTip.SetToolTip(_moreButton, "Read deadlines from a picture, import a calendar file, settings.\nYou can also paste (Ctrl+V) or drop a screenshot anywhere.");
             _viewTabs.SelectedIndexChanged += (_, _) => { SetView(ViewNames[_viewTabs.SelectedIndex]); SaveBoard(); };
             _clearDoneButton.Click += (_, _) => ClearDone();
 
@@ -66,6 +65,8 @@ namespace KanbanDashboard.UI
             _topBar.MouseDown      += OnTopBarMouseDown;
             _appTitleLabel.MouseDown += OnTopBarMouseDown;
             _clockLabel.MouseDown    += OnTopBarMouseDown;
+
+            EnablePictureDrop();
 
             KeyPreview = true;
             KeyDown    += OnGlobalKeyDown;
@@ -121,6 +122,8 @@ namespace KanbanDashboard.UI
                 if (view != _data.View) { SetView(view); SaveBoard(); }
                 return true;
             }
+            if (_dragCard == null && keyData == (Keys.Control | Keys.V) && PastePicture())
+                return true;
             if (_calendarView?.Visible == true && _dragCard == null &&
                 (keyData == Keys.Left || keyData == Keys.Right))
             {
@@ -401,7 +404,7 @@ namespace KanbanDashboard.UI
         private readonly ToolTip _syncToolTip = new();
         private bool _syncing;
 
-        private void ShowSyncMenu()
+        private void ShowMoreMenu()
         {
             var panel = ColorHelper.ParseHexOrDefault(_data.Theme.PanelHex, Color.FromArgb(41, 44, 60));
             var text  = ColorHelper.ParseHexOrDefault(_data.Theme.TextHex,  Color.Gainsboro);
@@ -411,10 +414,13 @@ namespace KanbanDashboard.UI
                 ShowImageMargin = false,
                 Font            = Font
             };
+            menu.Items.Add(new ToolStripMenuItem("Read deadlines from picture… (or Ctrl+V)", null, (_, _) => BeginInvoke(new Action(ChoosePicture))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Import .ics file…", null, (_, _) => BeginInvoke(new Action(ImportCalendarFile))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Change calendar address…", null, (_, _) => BeginInvoke(new Action(() => EditFeedAddress()))) { ForeColor = text });
+            menu.Items.Add(new ToolStripMenuItem("Gemini settings…", null, (_, _) => BeginInvoke(new Action(() => EditGeminiKey()))) { ForeColor = text });
+            menu.Items.Add(new ToolStripMenuItem("Theme…", null, (_, _) => BeginInvoke(new Action(EditTheme))) { ForeColor = text });
             menu.Closed += (_, _) => BeginInvoke(new Action(menu.Dispose));
-            menu.Show(_syncButton, new Point(0, _syncButton.Height + 2));
+            menu.Show(_moreButton, new Point(0, _moreButton.Height + 2));
         }
 
         /// <summary>
@@ -503,7 +509,7 @@ namespace KanbanDashboard.UI
             {
                 _syncButton.Text = SyncLabel;
                 MessageBox.Show(this, "Could not sync the calendar:\n" + error.Message +
-                    "\n\nRight-click the Sync button to check the address.", "Khoi's Kanban",
+                    "\n\nTo check the address, open More… > Change calendar address…", "Khoi's Kanban",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -583,8 +589,8 @@ namespace KanbanDashboard.UI
             _viewTabs.Invalidate();
 
             var clearColor = ColorTranslator.FromHtml("#e78284");
-            StyleButton(_themeButton,     panel,   outline,    text);
             StyleButton(_syncButton,      panel,   outline,    text);
+            StyleButton(_moreButton,      panel,   outline,    text);
             StyleButton(_clearDoneButton, panel,   clearColor, clearColor);
             // Filled like the selected tab, with the same text colour rule.
             StyleButton(_addTaskButton,   primary, primary,    ColorHelper.ContrastColor(primary));

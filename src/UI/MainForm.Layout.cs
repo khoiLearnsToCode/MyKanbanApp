@@ -13,8 +13,8 @@ namespace KanbanDashboard.UI
         private Label      _appTitleLabel;
         private Label      _clockLabel;
         private RoundedButton _addTaskButton;
-        private RoundedButton _themeButton;
         private RoundedButton _syncButton;
+        private RoundedButton _moreButton;
         private ViewTabs   _viewTabs;
         private RoundedButton _clearDoneButton;
         private FlowLayoutPanel _rightControls;
@@ -79,7 +79,9 @@ namespace KanbanDashboard.UI
             // Wide enough for "✓ Up to date", so showing a result does not shift the header.
             int syncWidth    = TextRenderer.MeasureText("✓ Up to date", Font).Width + 34;
             _syncButton      = new RoundedButton("↻ Sync", syncWidth) { Margin = new Padding(0, 15, 12, 0) };
-            _themeButton     = new RoundedButton("Theme", 90)       { Margin = new Padding(0, 15, 12, 0) };
+            // Same idea: it shows "Reading…" while a picture is being read.
+            int moreWidth    = TextRenderer.MeasureText("Reading…", Font).Width + 34;
+            _moreButton      = new RoundedButton(MoreLabel, moreWidth) { Margin = new Padding(0, 15, 12, 0) };
             _clearDoneButton = new RoundedButton("Clear Done", 100) { Margin = new Padding(0, 15, 12, 0) };
             _addTaskButton   = new RoundedButton("+ Add Task", 130, new Font("Segoe UI", 9.5f, FontStyle.Bold))
             {
@@ -88,7 +90,7 @@ namespace KanbanDashboard.UI
 
             rightControls.Controls.Add(_viewTabs);
             rightControls.Controls.Add(_syncButton);
-            rightControls.Controls.Add(_themeButton);
+            rightControls.Controls.Add(_moreButton);
             rightControls.Controls.Add(_clearDoneButton);
             rightControls.Controls.Add(_addTaskButton);
 

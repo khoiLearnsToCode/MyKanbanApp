@@ -26,7 +26,9 @@ namespace KanbanDashboard.UI
             TaskItem existing = null,
             BoardColumn? initialColumn = null,
             AppTheme theme = null,
-            DateTime? initialDeadline = null)
+            DateTime? initialDeadline = null,
+            bool reviewing = false,
+            string dateSource = null)
             : base(theme)
         {
             Text       = dialogTitle;
@@ -39,7 +41,7 @@ namespace KanbanDashboard.UI
             var header = new Panel { Dock = DockStyle.Top, Height = headerH, BackColor = _panel };
             var headerLabel = new Label
             {
-                Text      = existing == null ? "Add Task" : "Edit Task",
+                Text      = dialogTitle,
                 ForeColor = _text,
                 BackColor = _panel,
                 Font      = new Font("Segoe UI", 11f, FontStyle.Bold),
@@ -58,7 +60,8 @@ namespace KanbanDashboard.UI
                 TextAlign = ContentAlignment.MiddleCenter,
                 Cursor    = Cursors.Hand
             };
-            closeBtn.Click      += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+            // When reviewing several found tasks, Cancel skips one and X stops the whole review.
+            closeBtn.Click      += (_, _) => { DialogResult = reviewing ? DialogResult.Abort : DialogResult.Cancel; Close(); };
             closeBtn.MouseEnter += (_, _) => closeBtn.ForeColor = Color.Tomato;
             closeBtn.MouseLeave += (_, _) => closeBtn.ForeColor = _text;
             header.Controls.Add(headerLabel);
@@ -112,6 +115,22 @@ namespace KanbanDashboard.UI
             _hasDeadlineBox.CheckedChanged += (_, _) =>
                 _deadlinePicker.Enabled = _hasDeadlineBox.Checked;
             body.Controls.Add(_hasDeadlineBox);
+            if (!string.IsNullOrEmpty(dateSource))
+            {
+                // The words the date was read from, to compare with the wheels. Not saved with the task.
+                body.Controls.Add(new Label
+                {
+                    Text         = $"\"{dateSource}\"",
+                    Location     = new Point(padX + 140, y),
+                    Size         = new Size(ctrlW - 140, 22),
+                    AutoEllipsis = true,
+                    UseMnemonic  = false,
+                    TextAlign    = ContentAlignment.MiddleRight,
+                    ForeColor    = ColorHelper.Soften(_text, 0.25f),
+                    BackColor    = _bg,
+                    Font         = new Font("Segoe UI", 8.5f)
+                });
+            }
             y += 26;
 
             _deadlinePicker = new WheelDateTimePicker
@@ -146,7 +165,7 @@ namespace KanbanDashboard.UI
             body.Controls.Add(_columnBox);
             y += 36;
 
-            _okButton = CreateStyledButton("Save", new Point(ClientSize.Width - 210, y), 90, accent: true);
+            _okButton = CreateStyledButton(reviewing ? "Add" : "Save", new Point(ClientSize.Width - 210, y), 90, accent: true);
             _okButton.DialogResult = DialogResult.OK;
             _okButton.Click += (_, _) =>
             {
@@ -158,7 +177,7 @@ namespace KanbanDashboard.UI
                 }
             };
 
-            _cancelButton = CreateStyledButton("Cancel", new Point(ClientSize.Width - 110, y), 90);
+            _cancelButton = CreateStyledButton(reviewing ? "Skip" : "Cancel", new Point(ClientSize.Width - 110, y), 90);
             _cancelButton.DialogResult = DialogResult.Cancel;
 
             body.Controls.Add(_okButton);
