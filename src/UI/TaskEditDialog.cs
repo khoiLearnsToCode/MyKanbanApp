@@ -28,7 +28,8 @@ namespace KanbanDashboard.UI
             AppTheme theme = null,
             DateTime? initialDeadline = null,
             bool reviewing = false,
-            string dateSource = null)
+            string dateSource = null,
+            string origin = null)
             : base(theme)
         {
             Text       = dialogTitle;
@@ -81,6 +82,8 @@ namespace KanbanDashboard.UI
             int y = 16;
 
             body.Controls.Add(MakeLabel("Title", padX, y));
+            if (!string.IsNullOrEmpty(origin))
+                body.Controls.Add(MakeNote(origin, padX + 40, y - 2, ctrlW - 40));  // the email it came from
             y += 20;
             _titleBox = MakeTextBox(padX, y, ctrlW);
             body.Controls.Add(_titleBox);
@@ -118,18 +121,7 @@ namespace KanbanDashboard.UI
             if (!string.IsNullOrEmpty(dateSource))
             {
                 // The words the date was read from, to compare with the wheels. Not saved with the task.
-                body.Controls.Add(new Label
-                {
-                    Text         = $"\"{dateSource}\"",
-                    Location     = new Point(padX + 140, y),
-                    Size         = new Size(ctrlW - 140, 22),
-                    AutoEllipsis = true,
-                    UseMnemonic  = false,
-                    TextAlign    = ContentAlignment.MiddleRight,
-                    ForeColor    = ColorHelper.Soften(_text, 0.25f),
-                    BackColor    = _bg,
-                    Font         = new Font("Segoe UI", 8.5f)
-                });
+                body.Controls.Add(MakeNote($"\"{dateSource}\"", padX + 140, y, ctrlW - 140));
             }
             y += 26;
 
@@ -216,6 +208,20 @@ namespace KanbanDashboard.UI
             ForeColor = ColorHelper.Soften(_text, 0.25f),
             BackColor = _bg,
             Font      = new Font("Segoe UI", 8.5f)
+        };
+
+        // Right-aligned information shown only while checking a found task.
+        private Label MakeNote(string text, int x, int y, int width) => new Label
+        {
+            Text         = text,
+            Location     = new Point(x, y),
+            Size         = new Size(width, 22),
+            AutoEllipsis = true,
+            UseMnemonic  = false,
+            TextAlign    = ContentAlignment.MiddleRight,
+            ForeColor    = ColorHelper.Soften(_text, 0.25f),
+            BackColor    = _bg,
+            Font         = new Font("Segoe UI", 8.5f)
         };
 
         private TextBox MakeTextBox(int x, int y, int width) => new TextBox

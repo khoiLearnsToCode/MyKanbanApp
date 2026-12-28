@@ -22,6 +22,9 @@ namespace KanbanDashboard.Models
         /// <summary>Gemini model that reads pictures; null uses the default.</summary>
         public string GeminiModel { get; set; }
 
+        /// <summary>Gmail messages Sync has already looked at, so it reads each one only once.</summary>
+        public List<string> ReadMailIds { get; set; } = new();
+
         public System.DateTime? LastFeedSync { get; set; }
 
         /// <summary>UIDs of imported events you deleted or cleared, so a sync does not add them back.</summary>

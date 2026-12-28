@@ -15,7 +15,7 @@ namespace KanbanDashboard.UI
         private static readonly string[] PictureExtensions = { ".png", ".jpg", ".jpeg", ".bmp", ".gif" };
 
         private const string MoreLabel = "More…";
-        private bool _readingPicture;
+        private bool _reading;
 
         private void EnablePictureDrop()
         {
@@ -87,12 +87,12 @@ namespace KanbanDashboard.UI
 
         private void AddFromPicture(Image image)
         {
-            if (_readingPicture) return;  // one at a time
+            if (_reading) return;  // one at a time
 
             var key = GeminiKeyStore.Load();
             if (key == null && (key = EditGeminiKey()) == null) return;
 
-            var (bytes, mimeType) = ScreenshotReader.Encode(image);
+            var (bytes, mimeType) = DeadlineReader.Encode(image);
             _ = ReadPictureAsync(bytes, mimeType, key);
         }
 
@@ -116,14 +116,14 @@ namespace KanbanDashboard.UI
 
         private async System.Threading.Tasks.Task ReadPictureAsync(byte[] bytes, string mimeType, string key)
         {
-            _readingPicture  = true;
+            _reading  = true;
             _moreButton.Text = "Reading…";
 
-            List<ScreenshotReader.Found> found = null;
+            List<DeadlineReader.Found> found = null;
             Exception error = null;
             try
             {
-                found = await ScreenshotReader.ReadAsync(bytes, mimeType, key, _data.GeminiModel ?? ScreenshotReader.DefaultModel, DateTime.Now).ConfigureAwait(false);
+                found = await DeadlineReader.ReadAsync(bytes, mimeType, key, _data.GeminiModel ?? DeadlineReader.DefaultModel, DateTime.Now).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -134,18 +134,11 @@ namespace KanbanDashboard.UI
             BeginInvoke(new Action(() => FinishPicture(found, error)));
         }
 
-        private void FinishPicture(List<ScreenshotReader.Found> found, Exception error)
+        private void FinishPicture(List<DeadlineReader.Found> found, Exception error)
         {
-            // Never pop up over another dialog you are typing in, or in the middle of a card drag.
-            if (!CanFocus || _dragCard != null)
-            {
-                var wait = new System.Windows.Forms.Timer { Interval = 400 };
-                wait.Tick += (_, _) => { wait.Dispose(); FinishPicture(found, error); };
-                wait.Start();
-                return;
-            }
+            if (WaitUntilFree(() => FinishPicture(found, error))) return;
 
-            _readingPicture  = false;
+            _reading  = false;
             _moreButton.Text = MoreLabel;
 
             if (error != null)
@@ -159,14 +152,27 @@ namespace KanbanDashboard.UI
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            ReviewFound(found);
+            int added = ReviewFound(found, out _);
+            if (added > 0) ShowOnButton(_moreButton, $"✓ {added} added");
+        }
+
+        // Never pop up over another dialog you are typing in, or in the middle of a card drag:
+        // true when that is the case, and the action runs again later.
+        private bool WaitUntilFree(Action action)
+        {
+            if (CanFocus && _dragCard == null) return false;
+            var wait = new System.Windows.Forms.Timer { Interval = 400 };
+            wait.Tick += (_, _) => { wait.Dispose(); action(); };
+            wait.Start();
+            return true;
         }
 
         // Dates read by AI can be wrong, so each task is shown for checking before it is added.
-        private void ReviewFound(List<ScreenshotReader.Found> found)
+        // Returns how many were added; checked is how many were answered before X stopped the review.
+        private int ReviewFound(List<DeadlineReader.Found> found, out int @checked)
         {
-            int added = 0;
-            for (int i = 0; i < found.Count; i++)
+            int added = 0, i;
+            for (i = 0; i < found.Count; i++)
             {
                 var draft = new TaskItem { Title = found[i].Title, Description = found[i].Description, DueAt = found[i].DueAt };
                 bool exists = _data.Tasks.Any(t => t.DueAt == draft.DueAt &&
@@ -175,7 +181,7 @@ namespace KanbanDashboard.UI
                 var heading = "Check task" + (found.Count > 1 ? $" {i + 1} of {found.Count}" : "")
                                            + (exists ? " (already on the board)" : "");
                 using var dialog = new TaskEditDialog(heading, draft, theme: _data.Theme, reviewing: true,
-                                                      dateSource: found[i].DateSource);
+                                                      dateSource: found[i].DateSource, origin: found[i].Origin);
                 var choice = dialog.ShowDialog(this);
                 if (choice == DialogResult.Abort) break;       // X: stop here
                 if (choice != DialogResult.OK) continue;       // Skip
@@ -186,18 +192,34 @@ namespace KanbanDashboard.UI
                 draft.Column      = dialog.SelectedColumn;
                 draft.IsCompleted = draft.Column == BoardColumn.Done;
                 if (draft.IsCompleted) draft.CompletedAt = DateTime.Now;
+                if (found[i].ExternalId != null)
+                {
+                    draft.ExternalId     = found[i].ExternalId;
+                    draft.ExternalSource = GmailClient.Source;
+                }
                 _data.Tasks.Add(draft);
                 added++;
             }
-            if (added == 0) return;
+            @checked = i;
+            if (added == 0) return 0;
 
             DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
             RenderBoard();
             SaveBoard();
-            // Show the outcome on the button for a few seconds.
-            _moreButton.Text = $"✓ {added} added";
+            return added;
+        }
+
+        // Shows an outcome on the button for a few seconds.
+        private void ShowOnButton(RoundedButton button, string text)
+        {
+            button.Text = text;
             var reset = new System.Windows.Forms.Timer { Interval = 4000 };
-            reset.Tick += (_, _) => { reset.Dispose(); if (!_readingPicture) _moreButton.Text = MoreLabel; };
+            reset.Tick += (_, _) =>
+            {
+                reset.Dispose();
+                // Leave it alone if it has started showing something else.
+                if (button.Text == text) button.Text = button == _syncButton ? SyncLabel : MoreLabel;
+            };
             reset.Start();
         }
 

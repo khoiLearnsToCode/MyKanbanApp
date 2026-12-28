@@ -49,8 +49,8 @@ namespace KanbanDashboard.UI
                 if (e.Button == MouseButtons.Left && _syncButton.ClientRectangle.Contains(e.Location)) _ = SyncCalendarAsync();
             };
             _moreButton.Click      += (_, _) => ShowMoreMenu();
-            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar");
-            _syncToolTip.SetToolTip(_moreButton, "Read deadlines from a picture, import a calendar file, settings.\nYou can also paste (Ctrl+V) or drop a screenshot anywhere.");
+            _syncToolTip.SetToolTip(_syncButton, "Sync your LMS calendar and, once connected in More…, new Gmail deadlines");
+            _syncToolTip.SetToolTip(_moreButton, "Read deadlines from a picture or Gmail, import a calendar file, settings.\nYou can also paste (Ctrl+V) or drop a screenshot anywhere.");
             _viewTabs.SelectedIndexChanged += (_, _) => { SetView(ViewNames[_viewTabs.SelectedIndex]); SaveBoard(); };
             _clearDoneButton.Click += (_, _) => ClearDone();
 
@@ -415,9 +415,12 @@ namespace KanbanDashboard.UI
                 Font            = Font
             };
             menu.Items.Add(new ToolStripMenuItem("Read deadlines from picture… (or Ctrl+V)", null, (_, _) => BeginInvoke(new Action(ChoosePicture))) { ForeColor = text });
+            menu.Items.Add(new ToolStripMenuItem(_gmailSignIn != null ? "Cancel Gmail sign-in" : GmailClient.IsConnected ? "Read Gmail again (last 24 hours)" : "Connect Gmail…", null, (_, _) => BeginInvoke(new Action(() => ReadGmail()))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Import .ics file…", null, (_, _) => BeginInvoke(new Action(ImportCalendarFile))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Change calendar address…", null, (_, _) => BeginInvoke(new Action(() => EditFeedAddress()))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Gemini settings…", null, (_, _) => BeginInvoke(new Action(() => EditGeminiKey()))) { ForeColor = text });
+            if (GmailClient.IsConnected)
+                menu.Items.Add(new ToolStripMenuItem("Disconnect Gmail", null, (_, _) => BeginInvoke(new Action(DisconnectGmail))) { ForeColor = text });
             menu.Items.Add(new ToolStripMenuItem("Theme…", null, (_, _) => BeginInvoke(new Action(EditTheme))) { ForeColor = text });
             menu.Closed += (_, _) => BeginInvoke(new Action(menu.Dispose));
             menu.Show(_moreButton, new Point(0, _moreButton.Height + 2));
@@ -475,7 +478,16 @@ namespace KanbanDashboard.UI
         private async System.Threading.Tasks.Task SyncCalendarAsync()
         {
             if (_syncing) return;  // a click while syncing does nothing
-            if (_data.CalendarFeedUrl == null && !EditFeedAddress()) return;
+            if (_data.CalendarFeedUrl == null)
+            {
+                if (GmailClient.IsConnected)
+                {
+                    _syncing = true;
+                    SyncGmail("Up to date");
+                    return;
+                }
+                if (!EditFeedAddress()) return;
+            }
 
             _syncing = true;
             _syncButton.Text = "Syncing…";
@@ -500,17 +512,15 @@ namespace KanbanDashboard.UI
         }
 
         private const string SyncLabel = "↻ Sync";
-        private System.Windows.Forms.Timer _syncLabelTimer;
 
         private void FinishSync(List<CalendarFeed.Event> events, Exception error)
         {
-            _syncing = false;
             if (error != null)
             {
-                _syncButton.Text = SyncLabel;
                 MessageBox.Show(this, "Could not sync the calendar:\n" + error.Message +
                     "\n\nTo check the address, open More… > Change calendar address…", "Khoi's Kanban",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SyncGmail(null);  // the emails can still be read
                 return;
             }
 
@@ -519,25 +529,10 @@ namespace KanbanDashboard.UI
             DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
             RenderBoard();
             SaveBoard();
-            ShowSyncResult(result);
+            SyncGmail(result.Summary);
         }
 
-        // Shows the outcome on the Sync button for a few seconds.
-        private void ShowSyncResult(CalendarFeed.Result result)
-        {
-            _syncButton.Text = "✓ " + result.Summary;
-            _syncLabelTimer ??= new System.Windows.Forms.Timer { Interval = 4000 };
-            _syncLabelTimer.Stop();
-            _syncLabelTimer.Tick -= ResetSyncLabel;
-            _syncLabelTimer.Tick += ResetSyncLabel;
-            _syncLabelTimer.Start();
-        }
-
-        private void ResetSyncLabel(object sender, EventArgs e)
-        {
-            _syncLabelTimer.Stop();
-            if (!_syncing) _syncButton.Text = SyncLabel;
-        }
+        private void ShowSyncResult(CalendarFeed.Result result) => ShowOnButton(_syncButton, "✓ " + result.Summary);
 
         // An imported event you deleted stays deleted on the next sync.
         private void RememberDismissed(TaskItem task)

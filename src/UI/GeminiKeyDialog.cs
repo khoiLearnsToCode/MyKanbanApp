@@ -67,10 +67,10 @@ namespace KanbanDashboard.UI
             });
 
             // A model typed into board.json by hand stays available.
-            currentModel ??= ScreenshotReader.DefaultModel;
-            _models = ScreenshotReader.Models.Contains(currentModel)
-                ? ScreenshotReader.Models
-                : ScreenshotReader.Models.Append(currentModel).ToArray();
+            currentModel ??= DeadlineReader.DefaultModel;
+            _models = DeadlineReader.Models.Contains(currentModel)
+                ? DeadlineReader.Models
+                : DeadlineReader.Models.Append(currentModel).ToArray();
             _modelBox = new ThemedDropDown(_models, _models.Select(_ => _accent).ToArray())
             {
                 Location      = new Point(20, 196),
