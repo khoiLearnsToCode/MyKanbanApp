@@ -40,6 +40,9 @@ namespace KanbanDashboard.Services
         public const string Source   = "gmail";
         public const int    MaxMails = 100;
 
+        /// <summary>Only emails from this domain and its subdomains (e.g. mso.hcmus.edu.vn) are read.</summary>
+        public const string SenderDomain = "hcmus.edu.vn";
+
         private const string Scope = "https://www.googleapis.com/auth/gmail.readonly";
 
         private static string _authUrl   = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -241,7 +244,7 @@ namespace KanbanDashboard.Services
         // ---- reading ---------------------------------------------------------------------------
 
         /// <summary>
-        /// Emails received since the given time, newest first, without spam, trash, sent mail and
+        /// Emails from <see cref="SenderDomain"/> received since the given time, newest first, without spam, trash, sent mail and
         /// those in <paramref name="skipIds"/>. More is true when only the newest ones were read.
         /// </summary>
         public static async Task<(List<Mail> Mails, int Skipped, bool More)> ReadSinceAsync(DateTime since, ISet<string> skipIds)
@@ -253,7 +256,7 @@ namespace KanbanDashboard.Services
                 token = Text(answer.RootElement, "access_token");
 
             var ids = new List<string>();
-            var search = $"after:{new DateTimeOffset(since).ToUnixTimeSeconds()} -in:sent -in:drafts";
+            var search = $"after:{new DateTimeOffset(since).ToUnixTimeSeconds()} from:{SenderDomain} -in:sent -in:drafts";
             bool more;
             using (var list = await GetAsync($"{_mailUrl}?maxResults={MaxMails}&q={Uri.EscapeDataString(search)}", token).ConfigureAwait(false))
             {
@@ -276,7 +279,18 @@ namespace KanbanDashboard.Services
                 }
                 finally { gate.Release(); }
             })).ConfigureAwait(false);
-            return (mails.OrderByDescending(m => m.Received).ToList(), total - ids.Count, more);
+            return (mails.Where(m => IsFromSchool(m.From)).OrderByDescending(m => m.Received).ToList(), total - ids.Count, more);
+        }
+
+        // Gmail's from: search also matches the display name, which a sender can choose freely.
+        private static bool IsFromSchool(string from)
+        {
+            int open = from.LastIndexOf('<');
+            var address = (open < 0 ? from : from[(open + 1)..]).Trim().TrimEnd('>').Trim();
+            var domain  = address[(address.LastIndexOf('@') + 1)..];
+            return address.Contains('@') &&
+                   (domain.Equals(SenderDomain, StringComparison.OrdinalIgnoreCase) ||
+                    domain.EndsWith("." + SenderDomain, StringComparison.OrdinalIgnoreCase));
         }
 
         private static async Task<JsonDocument> GetAsync(string url, string token)

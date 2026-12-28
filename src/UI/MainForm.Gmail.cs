@@ -66,9 +66,9 @@ namespace KanbanDashboard.UI
         {
             var agreed = MessageBox.Show(this,
                 "Your browser will open so you can let this app read your Gmail (read only).\n\n" +
-                "The sender, subject and text of every email from the last 24 hours are then sent to Gemini to look for deadlines. " +
-                "On the free Gemini plan, Google may use that content to improve its products and people may review it. " +
-                "This includes private emails.\n\nContinue?",
+                $"The sender, subject and text of emails from {GmailClient.SenderDomain} addresses are then sent to Gemini to look for deadlines. " +
+                "Other emails are left out. On the free Gemini plan, Google may use that content to improve its products " +
+                "and people may review it.\n\nContinue?",
                 "Khoi's Kanban", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
             if (agreed != DialogResult.OK) return false;
             if (GmailClient.HasClient) return true;
@@ -192,7 +192,7 @@ namespace KanbanDashboard.UI
             var notes = "";
             if (result.Skipped > 0) notes += $"\n{result.Skipped} already handled earlier and not read again.";
             if (result.More)        notes += $"\nOnly the newest {GmailClient.MaxMails} were read.";
-            MessageBox.Show(this, $"Emails read from the last 24 hours: {result.Read}\nDeadlines found: {result.Found.Count}{notes}",
+            MessageBox.Show(this, $"Emails from {GmailClient.SenderDomain} in the last 24 hours: {result.Read}\nDeadlines found: {result.Found.Count}{notes}",
                 "Khoi's Kanban", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
