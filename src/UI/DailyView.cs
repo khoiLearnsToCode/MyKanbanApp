@@ -239,13 +239,13 @@ namespace KanbanDashboard.UI
             int done = items.Count(i => i.Done);
             DrawText(g, today.ToString("dddd, MMMM d", En), DateFont,
                      new Rectangle(area.Left + 4, area.Top + 6, area.Width / 2, 38), text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-            string progress = items.Count == 0 ? "Plan your day: pick tasks from your board or type your own."
-                                               : $"{done} of {items.Count} done";
-            var progressRect = new Rectangle(area.Left + 6, area.Top + 46, area.Width - 12, 22);
-            DrawText(g, progress, SubFont, progressRect, soft,
-                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (items.Count > 0)
             {
+                string progress  = $"{done} of {items.Count} done";
+                var progressRect = new Rectangle(area.Left + 6, area.Top + 46, area.Width - 12, 22);
+                DrawText(g, progress, SubFont, progressRect, soft,
+                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
                 int barX = area.Left + 6 + TextRenderer.MeasureText(progress, SubFont).Width + 10;
                 var bar = new Rectangle(barX, progressRect.Y + 8, 180, 6);
                 using (var track = ColorHelper.RoundedRectPath(bar, 3))
