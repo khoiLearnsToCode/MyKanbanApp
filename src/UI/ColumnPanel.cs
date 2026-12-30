@@ -13,6 +13,8 @@ namespace KanbanDashboard.UI
 
         public event EventHandler<BoardColumn> QuickAddRequested;
 
+        private const int CornerRadius = 12;
+
         private readonly DotHeaderPanel  _headerPanel;
         private readonly Panel           _accentUnderline;
         private readonly ThemedScrollPanel _cardsPanel;
@@ -26,7 +28,9 @@ namespace KanbanDashboard.UI
             _baseTitle = title;
             Dock       = DockStyle.Fill;
             Margin     = new Padding(8);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            Padding    = new Padding(0, 0, 0, CornerRadius);  // the rounded bottom, painted here
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.ResizeRedraw, true);
 
             _headerPanel = new DotHeaderPanel { Dock = DockStyle.Top, Height = 38, Text = title };
             _headerPanel.QuickAddClicked += (_, _) => QuickAddRequested?.Invoke(this, Column);
@@ -51,7 +55,7 @@ namespace KanbanDashboard.UI
         {
             _panelColor                  = panelBackground;
             BackColor                    = panelBackground;
-            _cardsPanel.ContentBackColor = panelBackground;
+            SetContentColor(panelBackground);
             _headerPanel.BackColor       = panelBackground;
             _headerPanel.TextColor       = headerText;
             _cardsPanel.SetScrollColors(panelBackground, headerText);
@@ -76,7 +80,33 @@ namespace KanbanDashboard.UI
 
         /// <summary>Tints the column while a dragged card is over it and can be dropped here.</summary>
         public void SetDropHighlight(bool on) =>
-            _cardsPanel.ContentBackColor = on ? ColorHelper.Blend(_panelColor, _accentColor, 0.14f) : _panelColor;
+            SetContentColor(on ? ColorHelper.Blend(_panelColor, _accentColor, 0.14f) : _panelColor);
+
+        private void SetContentColor(Color color)
+        {
+            _cardsPanel.ContentBackColor = color;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            PaintRounded(e.Graphics, this, _cardsPanel.ContentBackColor,
+                         new Rectangle(0, 0, Width, Height));
+        }
+
+        // Fills the shape in its colour over the page background, so the corners are smooth.
+        private static void PaintRounded(Graphics g, Control control, Color color, Rectangle shape)
+        {
+            var page = control is ColumnPanel ? control.Parent : control.Parent?.Parent;
+            g.Clear(page?.BackColor ?? color);
+            g.SmoothingMode   = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;  // so straight edges stay sharp
+            using var path  = ColorHelper.RoundedRectPath(shape, CornerRadius);
+            using var brush = new SolidBrush(color);
+            g.FillPath(brush, path);
+            g.PixelOffsetMode = PixelOffsetMode.Default;
+        }
 
         public void UpdateHeaderCount(int count)
         {
@@ -348,6 +378,7 @@ namespace KanbanDashboard.UI
             public DotHeaderPanel()
             {
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                Padding = new Padding(0, 2, 6, 2);  // keeps the button off the rounded corner
 
                 _addButton = new Button
                 {
@@ -367,7 +398,8 @@ namespace KanbanDashboard.UI
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                // Taller than the header, so only the top corners are round.
+                PaintRounded(e.Graphics, this, BackColor, new Rectangle(0, 0, Width, Height + CornerRadius * 2));
 
                 const int dotSize = 10;
                 var dotRect = new Rectangle(16, (Height - dotSize) / 2, dotSize, dotSize);

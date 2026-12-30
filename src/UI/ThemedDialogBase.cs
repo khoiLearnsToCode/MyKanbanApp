@@ -15,6 +15,7 @@ namespace KanbanDashboard.UI
 
         private Point _dragStart;
         private bool  _isDragging;
+        private int   _cornerRadius;
 
         protected ThemedDialogBase(AppTheme theme)
         {
@@ -85,9 +86,20 @@ namespace KanbanDashboard.UI
             return btn;
         }
 
+        protected override void OnHandleCreated(System.EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            _cornerRadius = WindowCorners.Round(this);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (_cornerRadius > 0)
+            {
+                WindowCorners.DrawOutline(e.Graphics, this, this, ColorHelper.Soften(_panel, 0.3f), _cornerRadius);
+                return;
+            }
             using var pen = new Pen(ColorHelper.Soften(_panel, 0.3f), 1.5f);
             e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }

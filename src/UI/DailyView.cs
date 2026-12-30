@@ -59,6 +59,14 @@ namespace KanbanDashboard.UI
         public event EventHandler           PlanChanged;
         public event EventHandler<TaskItem> TaskClicked;
 
+        /// <summary>
+        /// A row picked from the board was ticked or un-ticked: the task, whether it is now done, and
+        /// the finish time to restore (null for now).
+        /// </summary>
+        public event Action<TaskItem, bool, DateTime?> TaskCompletionChanged;
+
+        private DateTime? _finishedBeforeClick;  // lets a double-click undo its first click exactly
+
         public DailyView()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
@@ -111,6 +119,24 @@ namespace KanbanDashboard.UI
         private static Color Color(string hex, Color fallback) => ColorHelper.ParseHexOrDefault(hex, fallback);
 
         // ---- plan data -----------------------------------------------------------------------
+
+        /// <summary>
+        /// Makes today's rows that were picked from the board match their tasks, so finishing a
+        /// task on the board ticks it here too. Runs with every board update, even before the Daily
+        /// view exists, so the tick is recorded before Clear Done removes the task.
+        /// </summary>
+        public static void MatchBoard(AppData data)
+        {
+            var plan = data.DailyPlans.FirstOrDefault(p => p.Date.Date == DateTime.Today);
+            if (plan == null) return;
+            foreach (var item in plan.Items)
+            {
+                var task = item.TaskId == null ? null : data.Tasks.FirstOrDefault(t => t.Id == item.TaskId);
+                if (task == null) continue;
+                item.Done   = task.IsCompleted;
+                item.DoneAt = task.CompletedAt;
+            }
+        }
 
         private DailyPlan PlanFor(DateTime day, bool create)
         {
@@ -245,6 +271,8 @@ namespace KanbanDashboard.UI
 
             DrawPlanPanel(g, left, items, tasks, panel, text, soft, accent);
             DrawSuggestPanel(g, right, items, tasks, panel, text, soft);
+
+            base.OnPaint(e);  // Paint handlers draw on top (the window outline)
         }
 
         private static void DrawPanel(Graphics g, Rectangle r, Color panel)
@@ -545,12 +573,20 @@ namespace KanbanDashboard.UI
             base.OnMouseDoubleClick(e);
             var hit = HitAt(e.Location);
             if (e.Button != MouseButtons.Left || hit?.Kind != HitKind.Toggle || hit.Task == null) return;
-            Toggle(hit.Item);
+            Toggle(hit.Item, hit.Task, _finishedBeforeClick);
             TaskClicked?.Invoke(this, hit.Task);
         }
 
-        private void Toggle(DailyItem item)
+        private void Toggle(DailyItem item, TaskItem task, DateTime? finishedAt = null)
         {
+            if (task != null)
+            {
+                // The board owns the state; its update comes back through MatchBoard and SetData.
+                _finishedBeforeClick = task.CompletedAt;
+                TaskCompletionChanged?.Invoke(task, !task.IsCompleted, finishedAt);
+                return;
+            }
+
             item.Done   = !item.Done;
             item.DoneAt = item.Done ? DateTime.Now : null;
             Changed(scrollPlanToEnd: false);
@@ -573,7 +609,7 @@ namespace KanbanDashboard.UI
             switch (hit?.Kind)
             {
                 case HitKind.Toggle:
-                    Toggle(hit.Item);
+                    Toggle(hit.Item, hit.Task);
                     break;
                 case HitKind.Remove:
                     PlanFor(DateTime.Today, create: false)?.Items.Remove(hit.Item);

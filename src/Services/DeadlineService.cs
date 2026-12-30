@@ -10,6 +10,21 @@ namespace KanbanDashboard.Services
         public static readonly TimeSpan UrgentThreshold = TimeSpan.FromHours(24);
 
         /// <summary>
+        /// A deadline to start from when adding a task to <paramref name="column"/>: the end of a day
+        /// far enough away that <see cref="ApplyRules"/> leaves the task in that column.
+        /// </summary>
+        public static DateTime DefaultDeadline(BoardColumn column, DateTime now)
+        {
+            int days = column switch
+            {
+                BoardColumn.Chill       => 7,
+                BoardColumn.Prioritized => 2,
+                _                       => now.Hour < 20 ? 0 : 1
+            };
+            return now.Date.AddDays(days).AddHours(23).AddMinutes(59);
+        }
+
+        /// <summary>
         /// False if <see cref="ApplyRules"/> would immediately pull the task out of
         /// <paramref name="column"/> because its deadline is too close.
         /// </summary>

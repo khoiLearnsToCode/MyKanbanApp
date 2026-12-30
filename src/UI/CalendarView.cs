@@ -161,6 +161,8 @@ namespace KanbanDashboard.UI
                 byDay.TryGetValue(date, out var dayTasks);
                 DrawDay(g, cell, date, dayTasks, panel, text, soft, accent);
             }
+
+            base.OnPaint(e);  // Paint handlers draw on top (the window outline)
         }
 
         private void DrawDay(Graphics g, Rectangle cell, DateTime date, List<TaskItem> dayTasks,

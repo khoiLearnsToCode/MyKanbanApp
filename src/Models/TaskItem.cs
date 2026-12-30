@@ -20,6 +20,9 @@ namespace KanbanDashboard.Models
 
         public DateTime? CompletedAt { get; set; }
 
+        /// <summary>The column the task was finished from, so un-ticking it puts it back there.</summary>
+        public BoardColumn? ColumnBeforeDone { get; set; }
+
         /// <summary>The calendar event's UID when the task was imported from a calendar feed.</summary>
         public string ExternalId { get; set; }
 

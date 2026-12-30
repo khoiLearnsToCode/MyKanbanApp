@@ -31,9 +31,7 @@ namespace KanbanDashboard.UI
         private readonly Label _titleLabel;
         private readonly Label _descriptionLabel;
 
-        private readonly Panel _progressRow;
         private readonly ProgressTrack _progressTrack;
-        private readonly Label _progressPercentLabel;
 
         private readonly Panel _footerRow;
         private readonly Label _statusLabel;
@@ -50,8 +48,8 @@ namespace KanbanDashboard.UI
         // allocate (and leak) several GDI font handles each time.
         private static readonly Font KebabFont       = new("Segoe UI", 10f, FontStyle.Bold);
         private static readonly Font TitleFont       = new("Segoe UI", 10.5f, FontStyle.Bold);
+        private static readonly Font DoneTitleFont   = new("Segoe UI", 10.5f);
         private static readonly Font DescriptionFont = new("Segoe UI", 8.5f);
-        private static readonly Font PercentFont     = new("Segoe UI", 8f);
         private static readonly Font StatusFont      = new("Segoe UI", 8.5f);
         private static readonly Font PillFont        = new("Segoe UI", 7.75f, FontStyle.Bold);
         private static readonly Font ToggleFont      = new("Segoe UI", 9f, FontStyle.Bold);
@@ -65,14 +63,12 @@ namespace KanbanDashboard.UI
                      | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
 
             Margin = new Padding(0, 0, 0, 12);
-            Padding = new Padding(14, 12, 14, 12);
+            Padding = new Padding(12, 12, 8, 12);
             Cursor = Cursors.Hand;
 
             // Child rows/labels leave BackColor unset so they inherit the card's solid colour.
             // (Transparent would make WinForms repaint the card behind every label.)
             _headerRow = new Panel { Dock = DockStyle.Top, Height = 26 };
-
-            _statusPill = new Pill { Dock = DockStyle.Left, Width = 92, Height = 22 };
 
             _kebabMenu = new ContextMenuStrip();
             _kebabMenu.Items.Add("Edit", null, (_, _) => RaiseAfterInput(EditRequested));
@@ -91,17 +87,15 @@ namespace KanbanDashboard.UI
             _kebabButton.FlatAppearance.BorderSize = 0;
             _kebabButton.Click += (_, _) => _kebabMenu.Show(_kebabButton, new Point(0, _kebabButton.Height));
 
-            _headerRow.Controls.Add(_statusPill);
-            _headerRow.Controls.Add(_kebabButton);
-
             _titleLabel = new Label
             {
-                Dock = DockStyle.Top,
-                Height = 24,
+                Dock = DockStyle.Fill,
                 AutoEllipsis = true,
-                TextAlign = ContentAlignment.BottomLeft,
+                TextAlign = ContentAlignment.MiddleLeft,
                 Font = TitleFont,
             };
+            _headerRow.Controls.Add(_titleLabel);
+            _headerRow.Controls.Add(_kebabButton);
 
             _descriptionLabel = new Label
             {
@@ -113,17 +107,8 @@ namespace KanbanDashboard.UI
                 Visible = hasDescription
             };
 
-            _progressRow = new Panel { Dock = DockStyle.Top, Height = 26 };
-            _progressPercentLabel = new Label
-            {
-                Dock = DockStyle.Right,
-                Width = 42,
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = PercentFont,
-            };
-            _progressTrack = new ProgressTrack { Dock = DockStyle.Fill, Margin = new Padding(0, 8, 6, 8) };
-            _progressRow.Controls.Add(_progressTrack);
-            _progressRow.Controls.Add(_progressPercentLabel);
+            // How much of the time to the deadline is used up; also the divider above the due date.
+            _progressTrack = new ProgressTrack { Dock = DockStyle.Top, Height = 18 };
 
             _footerRow = new Panel { Dock = DockStyle.Top, Height = 26 };
             _statusLabel = new Label
@@ -133,6 +118,7 @@ namespace KanbanDashboard.UI
                 AutoEllipsis = true,
                 Font = StatusFont,
             };
+            _statusPill = new Pill { Dock = DockStyle.Left, Visible = false };
             _toggleButton = new ToggleDoneButton { Dock = DockStyle.Right, Width = 26, Height = 26 };
             _toggleButton.MouseClick += (_, e) =>
             {
@@ -143,16 +129,13 @@ namespace KanbanDashboard.UI
                 }
             };
             _footerRow.Controls.Add(_statusLabel);
+            _footerRow.Controls.Add(_statusPill);
             _footerRow.Controls.Add(_toggleButton);
 
             Controls.Add(_footerRow);
-            Controls.Add(_progressRow);
+            Controls.Add(_progressTrack);
             Controls.Add(_descriptionLabel);
-            Controls.Add(_titleLabel);
             Controls.Add(_headerRow);
-
-            DoubleClick += (_, _) => RaiseAfterInput(EditRequested);
-            _titleLabel.DoubleClick += (_, _) => RaiseAfterInput(EditRequested);
 
             Resize += (_, _) => UpdateRoundedRegion();
 
@@ -161,12 +144,14 @@ namespace KanbanDashboard.UI
             RefreshFromTask();
         }
 
-        // The whole card is a drag handle, except the buttons that have their own click action.
+        // The whole card can be dragged, or double-clicked to edit, except the buttons that have
+        // their own click action.
         private void HookDrag(Control c)
         {
             if (c == _kebabButton || c == _toggleButton)
                 return;
 
+            c.DoubleClick         += (_, _) => RaiseAfterInput(EditRequested);
             c.MouseDown           += OnDragMouseDown;
             c.MouseMove           += OnDragMouseMove;
             c.MouseUp             += OnDragMouseUp;
@@ -265,14 +250,13 @@ namespace KanbanDashboard.UI
             bool hasDescription = !string.IsNullOrWhiteSpace(Task.Description);
             _descriptionLabel.Visible = hasDescription;
             _descriptionLabel.Height  = hasDescription ? 20 : 0;
-            Height = 24 + 26 + 24 + (hasDescription ? 20 : 0) + 26 + 26;
+            Height = 24 + 26 + (hasDescription ? 20 : 0) + 18 + 26;
 
             _titleLabel.Text = string.IsNullOrWhiteSpace(Task.Title) ? "(untitled)" : Task.Title;
             _descriptionLabel.Text = Task.Description;
 
             _statusLabel.Text = BuildStatusText();
             _toggleButton.IsDone = Task.IsCompleted;
-
             UpdateProgress();
         }
 
@@ -282,11 +266,11 @@ namespace KanbanDashboard.UI
                 return "No deadline";
 
             if (Task.IsCompleted)
-                return Task.WasCompletedLate ? $"Completed late \u00b7 was due {Due("MMM d")}" : "Completed on time";
+                return Task.WasCompletedLate ? $"Due {Due("MMM d")}" : "Completed on time";
 
             var remaining = Task.TimeRemaining!.Value;
             if (remaining <= TimeSpan.Zero)
-                return $"Overdue \u00b7 was due {Due("MMM d, h:mm tt")}";
+                return Due("MMM d, h:mm tt");
 
             if (remaining.TotalDays >= 1)
                 return $"Due {Due("MMM d")} \u00b7 {(int)remaining.TotalDays}d {remaining.Hours}h left";
@@ -299,26 +283,15 @@ namespace KanbanDashboard.UI
 
         private void UpdateProgress()
         {
-            if (!Task.DueAt.HasValue)
+            if (Task.IsCompleted || !Task.DueAt.HasValue)
             {
-                _progressTrack.Percent = 0;
-                _progressPercentLabel.Text = "\u2014";
+                _progressTrack.Percent = Task.IsCompleted ? 1f : 0f;
                 return;
             }
 
-            if (Task.IsCompleted)
-            {
-                _progressTrack.Percent = 1f;
-                _progressPercentLabel.Text = "100%";
-                return;
-            }
-
-            var total = (Task.DueAt.Value - Task.CreatedAt).TotalSeconds;
+            var total   = (Task.DueAt.Value - Task.CreatedAt).TotalSeconds;
             var elapsed = (DateTime.Now - Task.CreatedAt).TotalSeconds;
-            var pct = total > 0 ? (float)Math.Clamp(elapsed / total, 0, 1) : 1f;
-
-            _progressTrack.Percent = pct;
-            _progressPercentLabel.Text = $"{(int)(pct * 100)}%";
+            _progressTrack.Percent = total > 0 ? (float)Math.Clamp(elapsed / total, 0, 1) : 1f;
         }
 
         public void ApplyTheme(AppTheme theme)
@@ -327,51 +300,51 @@ namespace KanbanDashboard.UI
             var textColor = ColorHelper.ParseHexOrDefault(theme.TextHex, Color.Black);
             var accent    = ColorHelper.ParseHexOrDefault(ColumnAccentHex(theme), Color.Gray);
 
-            string pillText  = Task.Column.ToString();
+            string pillText  = null;  // the column already says the rest
             Color background = baseColor;
+            Color mutedText  = ColorHelper.Soften(textColor, 0.25f);
 
             if (Task.Column == BoardColumn.Done)
             {
-                var vibeHex  = Task.WasCompletedLate ? theme.DoneLateHex : theme.DoneSuccessHex;
-                var vibe     = ColorHelper.ParseHexOrDefault(vibeHex, baseColor);
-                background   = ColorHelper.Soften(vibe, 0.75f);
-                accent       = vibe;
-                pillText     = Task.WasCompletedLate ? "Late" : "Done";
-
-                textColor = ColorHelper.ContrastColor(background);
+                // Finished work steps back: a card closer to the column, quieter text, and only
+                // the tick (and "Late") in colour.
+                var panel  = ColorHelper.ParseHexOrDefault(theme.PanelHex, baseColor);
+                background = ColorHelper.Blend(baseColor, panel, 0.5f);
+                textColor  = mutedText = ColorHelper.Blend(textColor, background, 0.2f);
+                accent     = ColorHelper.ParseHexOrDefault(
+                    Task.WasCompletedLate ? theme.DoneLateHex : theme.DoneSuccessHex, accent);
+                pillText   = Task.WasCompletedLate ? "Late" : null;
             }
             else if (Task.IsOverdue)
             {
-                var red  = ColorHelper.ParseHexOrDefault(theme.DoneLateHex, Color.IndianRed);
-                background = ColorHelper.Soften(red, 0.82f);
-                accent     = red;
+                accent     = ColorHelper.ParseHexOrDefault(theme.DoneLateHex, Color.IndianRed);
+                background = ColorHelper.Soften(accent, 0.82f);
                 pillText   = "Overdue";
 
                 textColor = ColorHelper.ContrastColor(background);
+                mutedText = ColorHelper.Soften(textColor, 0.25f);
             }
-
-            var mutedText = ColorHelper.Soften(textColor, 0.25f);
 
             BackColor        = background;
             _styledAsOverdue = Task.IsOverdue;
             _accent   = accent;
 
-            _statusPill.SetColors(accent);
-            _statusPill.Text = pillText;
+            _statusPill.Show(pillText, accent);
 
-            _titleLabel.ForeColor          = textColor;
-            _descriptionLabel.ForeColor    = mutedText;
-            _statusLabel.ForeColor         = mutedText;
-            _progressPercentLabel.ForeColor = mutedText;
+            _titleLabel.Font            = Task.Column == BoardColumn.Done ? DoneTitleFont : TitleFont;
+            _titleLabel.ForeColor       = textColor;
+            _descriptionLabel.ForeColor = mutedText;
+            _statusLabel.ForeColor      = mutedText;
 
-            _progressTrack.TrackColor = ColorHelper.Soften(textColor, 0.85f);
-            _progressTrack.FillColor  = accent;
+            _progressTrack.TrackColor = ColorHelper.Blend(background, textColor, 0.18f);
+            _progressTrack.FillColor  = Task.Column == BoardColumn.Done
+                ? ColorHelper.Blend(background, accent, 0.55f) : accent;
+            _progressTrack.Invalidate();
 
             _kebabButton.ForeColor = mutedText;
-            _kebabButton.FlatAppearance.MouseOverBackColor = ColorHelper.Soften(textColor, 0.9f);
+            _kebabButton.FlatAppearance.MouseOverBackColor = ColorHelper.Blend(background, textColor, 0.15f);
 
             _toggleButton.AccentColor = accent;
-            _toggleButton.ForeColor   = Color.White;
 
             Invalidate();
         }
@@ -412,8 +385,8 @@ namespace KanbanDashboard.UI
 
         private class Pill : Panel
         {
+            private const int Gap = 8;  // space before the status text
             private Color _fill = Color.Gray;
-            private Color _textColor = Color.White;
 
             public Pill()
             {
@@ -421,21 +394,26 @@ namespace KanbanDashboard.UI
                 Font = PillFont;
             }
 
-            public void SetColors(Color accent)
+            /// <summary>Shows the label in the given colour, or hides it when there is no text.</summary>
+            public void Show(string text, Color fill)
             {
-                _fill = ColorHelper.Soften(accent, 0.78f);
-                _textColor = ColorHelper.Deepen(accent, 0.15f);
+                Visible = text != null;
+                if (text == null) return;
+                Text  = text;
+                _fill = fill;
+                Width = TextRenderer.MeasureText(text, Font).Width + 8 + Gap;
                 Invalidate();
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = ColorHelper.RoundedRectPath(new Rectangle(0, 0, Width - 1, Height - 1), Height / 2);
+                var rect = new Rectangle(0, (Height - 20) / 2, Width - Gap - 1, 20);
+                using var path = ColorHelper.RoundedRectPath(rect, 10);
                 using var brush = new SolidBrush(_fill);
                 e.Graphics.FillPath(brush, path);
-                TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, _textColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(e.Graphics, Text, Font, rect, ColorHelper.ContrastColor(_fill),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
         }
 
@@ -459,7 +437,6 @@ namespace KanbanDashboard.UI
             public ProgressTrack()
             {
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-                Height = 8;
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -523,7 +500,7 @@ namespace KanbanDashboard.UI
                     e.Graphics.DrawEllipse(pen, 1, 1, Width - 3, Height - 3);
 
                 if (_isDone)
-                    TextRenderer.DrawText(e.Graphics, "\u2713", Font, ClientRectangle, Color.White,
+                    TextRenderer.DrawText(e.Graphics, "\u2713", Font, ClientRectangle, ColorHelper.ContrastColor(AccentColor),
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
         }

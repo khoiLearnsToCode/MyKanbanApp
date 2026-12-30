@@ -29,6 +29,7 @@ namespace KanbanDashboard.Models
         /// <summary>Left unfinished on an earlier day and moved into this day's plan.</summary>
         public bool Carried { get; set; }
 
+        /// <summary>For a board task this mirrors the task, and is kept after the task is cleared.</summary>
         public bool Done { get; set; }
 
         public DateTime? DoneAt { get; set; }

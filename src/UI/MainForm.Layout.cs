@@ -124,6 +124,23 @@ namespace KanbanDashboard.UI
 
             Controls.Add(_boardLayout);
             Controls.Add(_topBar);
+            OutlineCorners(_topBar);
+            OutlineCorners(_boardLayout);
+        }
+
+        private int _cornerRadius;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            _cornerRadius = WindowCorners.Round(this);
+        }
+
+        // The form's own frame is straight; whatever covers a corner continues it round the curve.
+        private void OutlineCorners(Control surface)
+        {
+            surface.Paint  += (_, e) => WindowCorners.DrawOutline(e.Graphics, this, surface, BackColor, _cornerRadius);
+            surface.Resize += (_, _) => surface.Invalidate();
         }
 
         // On a narrow window (or large display scaling) drop the clock rather than overlap

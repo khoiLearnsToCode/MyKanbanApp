@@ -64,6 +64,18 @@ namespace KanbanDashboard.UI
             Value = DateTime.Now;
         }
 
+        public event EventHandler ValueChanged;
+
+        private DateTime _notifiedValue;
+
+        private void NotifyIfChanged()
+        {
+            var value = Value;
+            if (value == _notifiedValue) return;
+            _notifiedValue = value;
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         /// <summary>The selected date and time (seconds are always zero).</summary>
         public DateTime Value
         {
@@ -83,6 +95,7 @@ namespace KanbanDashboard.UI
                 _hourWheel.JumpTo((value.Hour + 11) % 12);
                 _minuteWheel.JumpTo(value.Minute);
                 _ampmWheel.JumpTo(value.Hour >= 12 ? 1 : 0);
+                NotifyIfChanged();
                 Invalidate();
             }
         }
@@ -255,6 +268,7 @@ namespace KanbanDashboard.UI
             if (!_dragMoved) return;
 
             _active.Offset = _active.Target = _active.ClampSoft(_dragStartOffset - (double)dy / RowHeight);
+            NotifyIfChanged();
 
             long now = Environment.TickCount64;
             _dragSamples.Add((now, e.Y));
@@ -329,6 +343,7 @@ namespace KanbanDashboard.UI
         private void AnimateTo(Wheel wheel, double target)
         {
             wheel.Target = wheel.ClampHard(target);
+            NotifyIfChanged();
             _animation.Start();
         }
 

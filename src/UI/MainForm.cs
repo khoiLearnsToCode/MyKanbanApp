@@ -254,6 +254,7 @@ namespace KanbanDashboard.UI
                 _calendarView.DayDoubleClicked += (_, day)  => AddTask(deadline: day.AddHours(23).AddMinutes(59));
                 _calendarView.SetData(_data.Tasks, _data.Theme);
                 Controls.Add(_calendarView);
+                OutlineCorners(_calendarView);
                 _calendarView.BringToFront();  // dock after the top bar so it fills the space below it
             }
             if (view == "Daily" && _dailyView == null)
@@ -261,8 +262,10 @@ namespace KanbanDashboard.UI
                 _dailyView = new DailyView { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 16) };
                 _dailyView.TaskClicked += (_, task) => EditTask(task);
                 _dailyView.PlanChanged += (_, _)    => SaveBoard();
+                _dailyView.TaskCompletionChanged += SetCompleted;
                 _dailyView.SetData(_data);
                 Controls.Add(_dailyView);
+                OutlineCorners(_dailyView);
                 _dailyView.BringToFront();
             }
 
@@ -309,6 +312,8 @@ namespace KanbanDashboard.UI
             task.Title       = dialog.TaskTitle;
             task.Description = dialog.TaskDescription;
             task.DueAt       = dialog.Deadline;
+            if (dialog.SelectedColumn == BoardColumn.Done && task.Column != BoardColumn.Done)
+                task.ColumnBeforeDone = task.Column;
             task.Column      = dialog.SelectedColumn;
 
             if (task.Column == BoardColumn.Done && !task.IsCompleted)
@@ -340,18 +345,22 @@ namespace KanbanDashboard.UI
             SaveBoard();
         }
 
-        private void SetCompleted(TaskItem task, bool completed)
+        private void SetCompleted(TaskItem task, bool completed) => SetCompleted(task, completed, null);
+
+        private void SetCompleted(TaskItem task, bool completed, DateTime? completedAt)
         {
             task.IsCompleted = completed;
             if (completed)
             {
-                task.CompletedAt = DateTime.Now;
+                if (task.Column != BoardColumn.Done)
+                    task.ColumnBeforeDone = task.Column;
+                task.CompletedAt = completedAt ?? DateTime.Now;
                 task.Column      = BoardColumn.Done;
             }
             else
             {
                 task.CompletedAt = null;
-                task.Column = BoardColumn.Chill;
+                task.Column = task.ColumnBeforeDone ?? BoardColumn.Chill;
                 DeadlineService.ApplyRules(_data.Tasks, DateTime.Now);
             }
 
@@ -664,6 +673,7 @@ namespace KanbanDashboard.UI
                     col.UpdateHeaderCount(perColumn[col.Column].Count);
 
                 _calendarView?.SetData(_data.Tasks, _data.Theme);
+                DailyView.MatchBoard(_data);
                 _dailyView?.SetData(_data);
             }
             finally

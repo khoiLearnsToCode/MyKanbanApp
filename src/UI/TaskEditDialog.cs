@@ -13,6 +13,7 @@ namespace KanbanDashboard.UI
         private readonly CheckBox       _hasDeadlineBox;
         private readonly WheelDateTimePicker _deadlinePicker;
         private readonly ThemedDropDown _columnBox;
+        private readonly Label          _columnNote;
         private readonly Button         _okButton;
         private readonly Button         _cancelButton;
 
@@ -116,7 +117,10 @@ namespace KanbanDashboard.UI
                 BackColor = _bg
             };
             _hasDeadlineBox.CheckedChanged += (_, _) =>
+            {
                 _deadlinePicker.Enabled = _hasDeadlineBox.Checked;
+                UpdateColumnNote();
+            };
             body.Controls.Add(_hasDeadlineBox);
             if (!string.IsNullOrEmpty(dateSource))
             {
@@ -129,7 +133,7 @@ namespace KanbanDashboard.UI
             {
                 Location  = new Point(padX, y),
                 Width     = ctrlW,
-                Value     = DateTime.Now.AddDays(1),
+                Value     = DeadlineService.DefaultDeadline(BoardColumn.Chill, DateTime.Now),
                 BackColor = _bg,
                 ForeColor = _text
             };
@@ -137,6 +141,9 @@ namespace KanbanDashboard.UI
             y += _deadlinePicker.Height + 10;
 
             body.Controls.Add(MakeLabel("Starting column", padX, y));
+            _columnNote = MakeNote("", padX + 110, y - 2, ctrlW - 110);
+            _columnNote.ForeColor = _text;
+            body.Controls.Add(_columnNote);
             y += 20;
             var columnAccents = new[]
             {
@@ -193,17 +200,51 @@ namespace KanbanDashboard.UI
                 _columnBox.SelectedIndex = (int)initialColumn.Value;
             }
 
-            if (existing == null && initialDeadline.HasValue)
-                _deadlinePicker.Value = initialDeadline.Value;
+            // The suggested deadline follows the chosen column until the user sets one.
+            var suggested = DeadlineService.DefaultDeadline(SelectedColumn, DateTime.Now);
+            if (existing == null)
+                _deadlinePicker.Value = initialDeadline ?? suggested;
+            else if (!existing.DueAt.HasValue)
+                _deadlinePicker.Value = suggested;
+
+            _columnBox.SelectedIndexChanged += (_, _) =>
+            {
+                if (_deadlinePicker.Value == suggested)
+                {
+                    suggested = DeadlineService.DefaultDeadline(SelectedColumn, DateTime.Now);
+                    _deadlinePicker.Value = suggested;
+                }
+                UpdateColumnNote();
+            };
+            _deadlinePicker.ValueChanged += (_, _) => UpdateColumnNote();
+            UpdateColumnNote();
 
             Controls.Add(body);
             Controls.Add(header);
         }
 
+        // Says so when the deadline rules will move the task out of the chosen column on Save.
+        private void UpdateColumnNote()
+        {
+            var now  = DateTime.Now;
+            var task = new TaskItem { DueAt = Deadline, Column = SelectedColumn };
+            if (DeadlineService.CanPlace(task, SelectedColumn, now))
+            {
+                _columnNote.Text = "";
+                return;
+            }
+
+            DeadlineService.ApplyRules(new[] { task }, now);
+            string when = task.DueAt <= now                      ? "Already past"
+                        : task.Column == BoardColumn.Urgent      ? "Due within 24 h"
+                        :                                          "Due within 3 days";
+            _columnNote.Text = $"{when}: goes to {task.Column}";
+        }
+
         private Label MakeLabel(string text, int x, int y) => new Label
         {
             Text      = text,
-            Location  = new Point(x, y),
+            Location  = new Point(x, y - 4),
             AutoSize  = true,
             ForeColor = ColorHelper.Soften(_text, 0.25f),
             BackColor = _bg,
